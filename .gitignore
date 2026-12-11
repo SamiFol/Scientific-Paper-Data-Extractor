@@ -60,3 +60,6 @@ wheels/
 # Generated output files
 *_generated_paper*.tex
 generated_paper*.pdf
+
+# App Cache
+.cache_papers/
