@@ -58,6 +58,10 @@ def feasible(algs, kind, level, max_bytes, max_ms, need_fips=False):
             and a["op_ms"] <= max_ms and (a["fips"] or not need_fips)]
 
 
+def _r3(x):
+    return None if x is None else round(x, 3)
+
+
 STRATEGIES = ("bytes-first", "time-first", "weighted-sum", "TOPSIS")
 
 
@@ -117,7 +121,10 @@ def _draws(algs, n, spread, seed, dist="loguniform"):
 
 
 def stability(algs, draws, kind, level, max_bytes, max_ms, need_fips, chosen):
-    """Share of draws in which the same algorithm is chosen (None chosen: the share of draws that stay infeasible)."""
+    """Share of draws in which the same algorithm is chosen. A cell with no feasible algorithm has no choice to keep,
+    so it has no stability value (None); counting it as stable would inflate the table."""
+    if chosen is None:
+        return None
     same = 0
     for d in draws:
         pert = [dict(a, op_ms=d[a["name"]][1], keygen_ms=d[a["name"]][0]) for a in algs]
@@ -142,6 +149,7 @@ def run_experiment(algs, draws=DRAWS, spread=SPREAD, seed=SEED, source=None, str
     wins, wins_fips, grid, empty = {}, {}, [], 0
     agree = {k: 0 for k in STRATEGIES[1:]}
     agree_f, feas_f = {k: 0 for k in STRATEGIES[1:]}, 0
+    dom, dom_f = 0, 0
     wins_strat = {k: {} for k in STRATEGIES}
     eff = {"feasible_without_fips": 0, "choice_changed": 0, "became_infeasible": 0, "choice_same": 0}
     for kind, lv, b, t in product(("KEM", "SIG"), LEVELS, BYTES_GRID, MS_GRID):
@@ -151,8 +159,13 @@ def run_experiment(algs, draws=DRAWS, spread=SPREAD, seed=SEED, source=None, str
         by = {k: pick(cands, k) for k in STRATEGIES}
         grid.append({"kind": kind, "level": lv, "max_bytes": b, "max_ms": t, "choice": c, "choice_fips": cf,
                      **{f"choice_{k}": v for k, v in by.items() if k != "bytes-first"}})
+        if c:
+            top = next(a for a in cands if a["name"] == c)
+            dom += all(top["bytes"] <= a["bytes"] and top["op_ms"] <= a["op_ms"] for a in cands)
         if cf:
             candsf, feas_f = feasible(algs, kind, lv, b, t, True), feas_f + 1
+            topf = next(a for a in candsf if a["name"] == cf)
+            dom_f += all(topf["bytes"] <= a["bytes"] and topf["op_ms"] <= a["op_ms"] for a in candsf)
             for k in STRATEGIES[1:]:
                 agree_f[k] += pick(candsf, k) == cf
         if c:
@@ -174,14 +187,15 @@ def run_experiment(algs, draws=DRAWS, spread=SPREAD, seed=SEED, source=None, str
                 c = pick(cands)
                 profiles.append({"profile": name, "kind": kind, "level": lv, "max_bytes": b, "max_ms": t,
                                  "need_fips": fips, "feasible": sorted(a["name"] for a in cands), "choice": c,
-                                 "stability": round(stability(algs, dr, kind, lv, b, t, fips, c), 3),
-                                 "stability_stress": round(stability(algs, dr_stress, kind, lv, b, t, fips, c), 3),
-                                 "stability_uniform": round(stability(algs, dr_uni, kind, lv, b, t, fips, c), 3),
+                                 "stability": _r3(stability(algs, dr, kind, lv, b, t, fips, c)),
+                                 "stability_stress": _r3(stability(algs, dr_stress, kind, lv, b, t, fips, c)),
+                                 "stability_uniform": _r3(stability(algs, dr_uni, kind, lv, b, t, fips, c)),
                                  "strategy_choices": {k: pick(cands, k) for k in STRATEGIES}})
     names = [a["name"] for a in algs]
     strategies = {"cells_feasible": eff["feasible_without_fips"], "agree_with_bytes_first": agree,
                   "differ_from_bytes_first": {k: eff["feasible_without_fips"] - v for k, v in agree.items()},
                   "cells_feasible_fips": feas_f,
+                  "choice_dominates_all": dom, "choice_dominates_all_fips": dom_f,
                   "differ_from_bytes_first_fips": {k: feas_f - v for k, v in agree_f.items()},
                   "selections": {k: dict(sorted(v.items())) for k, v in wins_strat.items()}}
     return {"kind": "decision_analysis", "source": source or {}, "seed": seed, "draws": draws, "spread_factor": spread,
@@ -219,6 +233,10 @@ def save(res, path):
 
 
 # ----------------------------------------------------------------------------- Markdown built from results.json
+def _st(x):
+    return "n/a" if x is None else f"{x:.2f}"
+
+
 def _fmt(v):
     return f"{v:,}" if isinstance(v, int) else (f"{v:g}")
 
@@ -253,12 +271,24 @@ def sections(res, noun="paper", first_table=4):
         f"Because the hardware is unknown, each of the three times of each algorithm is multiplied in every one of "
         f"{res['draws']:,} draws by an independent log-uniform factor between 1/{_fmt(res['spread_factor'])} and "
         f"{_fmt(res['spread_factor'])}; byte sizes stay exact. The stability of a choice is the share of draws that give "
-        f"the same choice as the unperturbed data; a cell that stays infeasible counts as the same, and the FIPS filter does "
-        f"not depend on timings, so it is applied unchanged. A stress run repeats this with factors between 1/{_fmt(res['stress_factor'])} and {_fmt(res['stress_factor'])}, "
+        f"the same choice as the unperturbed data. A profile with no feasible algorithm has no choice to keep and therefore no "
+        f"stability value (shown as n/a); it is not counted as stable. The FIPS filter does not depend on timings, so it is applied unchanged. A stress run repeats this with factors between 1/{_fmt(res['stress_factor'])} and {_fmt(res['stress_factor'])}, "
         f"and a third run draws the factor uniformly between 1/{_fmt(res['spread_factor'])} and {_fmt(res['spread_factor'])}. "
         f"None of these distributions is derived from measurements; they are assumptions that show how sensitive a choice is, "
         f"not estimates of the probability of a choice on real hardware. With {res['draws']:,} draws the standard error of a stability value is at most {res['stability_se_max']:g}. The seed is fixed ({res['seed']}), so a rerun gives the same numbers. The byte and time "
         "budgets of the four example profiles are illustrative values chosen by the author, not measured deployments.", ""]
+    formal = [
+        "### Formal definition", "",
+        "Let A be the set of algorithms of one kind (key encapsulation or signature). Each algorithm a has a NIST level "
+        "level(a), a size b(a) in bytes, an operation time t(a) in milliseconds and a flag fips(a). A deployment is a tuple "
+        "(L, B, T, F) of a minimum level, a byte budget, a time budget and a Boolean F that switches the FIPS requirement on. "
+        "The feasible set is S = { a in A : level(a) >= L, b(a) <= B, t(a) <= T, and fips(a) if F }. If S is empty there is no choice. "
+        "Otherwise the rule returns the element of S with the smallest pair (b(a), t(a)) in lexicographic order, ties broken by name.", "",
+        "The alternatives use the same set S. Time-first returns the smallest pair (t(a), b(a)). The weighted sum scales b and t "
+        "over S to [0, 1] with x' = (x - min) / (max - min), or to 0 when max = min, and returns the smallest 0.5 b'(a) + 0.5 t'(a). "
+        "TOPSIS scales each criterion over S by its Euclidean norm, multiplies by the weight 0.5, takes the smallest value of each "
+        "criterion as the ideal point and the largest as the anti-ideal point, computes the distances d+ and d- of each algorithm to them, "
+        "and returns the largest d- / (d+ + d-); the quotient is 0 when both distances are 0. In all four, ties go to the smaller b(a), then to the name.", ""]
     th = res["thresholds"]
     rows = ["| Kind | Level | Smallest bytes | Smallest operation time (ms) | Smallest key generation (ms) |", "|---|---|---|---|---|"]
     for k, v in th.items():
@@ -273,8 +303,8 @@ def sections(res, noun="paper", first_table=4):
     for (name, kind), d in by.items():
         p0, p1 = d[False], d[True]
         prof.append(f"| {name} | {kind} | L{p0['level']}+, {_fmt(p0['max_bytes'])} B, {_fmt(p0['max_ms'])} ms | "
-                    f"{p0['choice'] or 'none'} | {p0['stability']:.2f} / {p0['stability_stress']:.2f} / {p0['stability_uniform']:.2f} | "
-                    f"{p1['choice'] or 'none'} | {p1['stability']:.2f} / {p1['stability_stress']:.2f} / {p1['stability_uniform']:.2f} |")
+                    f"{p0['choice'] or 'none'} | {_st(p0['stability'])} / {_st(p0['stability_stress'])} / {_st(p0['stability_uniform'])} | "
+                    f"{p1['choice'] or 'none'} | {_st(p1['stability'])} / {_st(p1['stability_stress'])} / {_st(p1['stability_uniform'])} |")
     par = ["| Kind | Level | Algorithms not beaten on bytes, operation time and key generation |", "|---|---|---|"]
     par += [f"| {k.split('-L')[0]} | L{k.split('-L')[1]}+ | {', '.join(v) or 'none'} |" for k, v in res["pareto"].items()]
     g = res["grid_size"]
@@ -286,6 +316,10 @@ def sections(res, noun="paper", first_table=4):
              f"the weighted sum in {d1['weighted-sum']} and TOPSIS in {d1['TOPSIS']}. With the FIPS requirement the numbers are "
              f"{d2['time-first']}, {d2['weighted-sum']} and {d2['TOPSIS']} of {sg['cells_feasible_fips']} cells. "
              + ("On these figures the priority between bytes and operation time therefore does not change the selection. "
+                f"In {sg['choice_dominates_all']} of the {sg['cells_feasible']} cells (and {sg['choice_dominates_all_fips']} of the "
+                f"{sg['cells_feasible_fips']} cells with the FIPS requirement) the chosen algorithm is at least as good as every other feasible "
+                "algorithm on both bytes and operation time; where that holds, every strategy that prefers a smaller value on these "
+                "criteria must choose it, so the agreement follows from dominance in this table and is not evidence that the strategies are equivalent. "
                 "This describes the one table used here and does not show that the priority never matters."
                 if not any(d1.values()) and not any(d2.values()) else
                 "The priority between bytes and operation time therefore matters in the cells where the strategies differ."))
@@ -320,4 +354,4 @@ def sections(res, noun="paper", first_table=4):
         "An algorithm outside this list cannot be the unique best choice for any non-negative weights on these criteria.", "",
         f"Table {t3}: Algorithms not beaten on bytes, operation time and key generation, computed by the model", "", *par, "",
     ]
-    return "\n".join(model), "\n".join(ev)
+    return "\n".join(model + formal), "\n".join(ev)

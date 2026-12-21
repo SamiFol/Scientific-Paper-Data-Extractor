@@ -20,18 +20,49 @@ def ensure_conclusion(data):
     return data
 
 
-def ensure_decision(data):
-    """Decision type: the outline must contain the two sections the code writes (Decision Model, Evaluation),
-    before the discussion/conclusion; add them when the model left them out."""
+DECISION_ORDER = (
+    ("Abstract", r"abstract", 0),
+    ("Introduction", r"introduction", 400),
+    ("Background and Related Work", r"background|related|foundation|state of the art|preliminar", 450),
+    ("Review Method", r"review method|methodology|^method$", 0),
+    ("Comparative Analysis", r"comparative|comparison|reported performance", 350),
+    ("Decision Model", r"decision model", 0),
+    ("Evaluation", r"^evaluation|scenario.grid|results", 0),
+    ("Discussion and Limitations", r"discussion|limitation|threats", 450),
+    ("Conclusion", r"conclusion|future work", 200),
+)
+
+
+def enforce_decision_outline(data):
+    """Decision type: the outline is always these nine sections in this order. The model's entries are matched by title;
+    entries that match none (or a second match, like an early 'Discussion') are dropped, and their key points are
+    added to the Background section so that nothing is lost. Missing entries are created."""
     out = data.get("outline") or []
-    have = {re.sub(r"^[\d.\s]+", "", s.get("title", "")).strip().lower() for s in out}
-    at = next((i for i, s in enumerate(out) if re.search(r"discussion|limitation|conclusion", s.get("title", ""), re.I)), len(out))
-    for title in ("Decision Model", "Evaluation"):
-        if title.lower() not in have and out:
-            out.insert(at, {"id": max((s.get("id") or 0) for s in out) + 1, "title": title, "level": 2,
-                            "goal": "Written by the code from out/results.json.", "key_points": [], "papers": [],
-                            "target_words": 0})
-            at += 1
+    chosen, spare = {}, []
+    for sec in out:
+        t = re.sub(r"^[\d.\s]+", "", sec.get("title", "")).strip().lower()
+        hit = next((name for name, rx, _ in DECISION_ORDER if re.search(rx, t) and name not in chosen), None)
+        # a title that looks like Discussion but appears before Background belongs to the model's own ordering: still the one Discussion
+        if hit:
+            chosen[hit] = sec
+        else:
+            spare.append(sec)
+    new = []
+    for i, (name, _, words) in enumerate(DECISION_ORDER, 1):
+        sec = dict(chosen.get(name) or {"goal": "", "key_points": [], "papers": []})
+        sec.update(id=i, title=name, level=2)
+        if name == "Background and Related Work":
+            for extra in spare:
+                sec["key_points"] = list(sec.get("key_points") or []) + list(extra.get("key_points") or [])
+                sec["papers"] = sorted(set(sec.get("papers") or []) | set(extra.get("papers") or []))
+        if name in ("Review Method", "Decision Model", "Evaluation", "Abstract"):
+            sec["target_words"] = 0
+            if name in ("Review Method", "Decision Model", "Evaluation"):
+                sec["goal"] = "Written by the code."
+        elif not sec.get("target_words"):
+            sec["target_words"] = words
+        new.append(sec)
+    data["outline"] = new
     return data
 
 
@@ -72,7 +103,7 @@ def run(topic):
     data = json.loads(raw)
     ensure_conclusion(data)
     if config.PAPER_TYPE == "decision":
-        ensure_decision(data)
+        enforce_decision_outline(data)
     config.ANALYSIS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     total = sum(s.get("target_words", 0) for s in data.get("outline", []))
     bad = [v for v in data.get("number_verification", []) if v.get("status") != "correct"]

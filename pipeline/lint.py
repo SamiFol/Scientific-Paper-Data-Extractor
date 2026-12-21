@@ -125,6 +125,8 @@ def table_checks(prose, source_texts, window=160, lookup=None):
 
 
 SECTION_NUM_RE = re.compile(r"\bSections? (\d+|[IVX]+)\b")
+MEMORY_RE = re.compile(r"(?i)\bmemory (budget|constraint|usage|footprint|requirement)s?\b")
+MEMORY_OK = re.compile(r"(?i)\b(not|future|exclud|without|beyond|ignor|neither|nor|extension|could|would|if)\b")
 PROMISE_RE = re.compile(r"(?i)\bwe (plan|intend|will) to (evaluate|test|measure|investigate|compare)|\bwe hypothesi[sz]e\b|\(H\d\)|\bhypothes[ie]s H\d")
 
 TERM_WATCH = [
@@ -182,8 +184,8 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
 
         if SECTION_NUM_RE.search(sent):             # LaTeX numbers the sections; a number written in prose is usually wrong
             r[SECTION_REFS].append(sent.strip()[:140])
-        if paper_type == "decision" and PROMISE_RE.search(sent):
-            r[PROMISES].append(sent.strip()[:140])
+        if paper_type == "decision" and (PROMISE_RE.search(sent) or (MEMORY_RE.search(sent) and not MEMORY_OK.search(sent))):
+            r[PROMISES].append(sent.strip()[:140])     # also: memory presented as a constraint of the model (it is not one)
 
         sent_keys = [k for m in CITE_RE.finditer(sent) for k in cite_parts(m.group(1))]
         for k in sent_keys:

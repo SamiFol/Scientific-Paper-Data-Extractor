@@ -19,6 +19,11 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
   A general finding of a source (for example that lattice schemes are efficient) is never presented as a result of the model.
 - Do not call the review "rigorous" or "systematic", and do not claim the model is validated, effective or better than
   another method: it is a transparent procedure whose behaviour on one reported table is computed.
+- Do not call selections "robust" or "stable" in general and do not merge the stability analysis with the comparison of
+  strategies: they are different results. Quote the stability values of the profiles from RESULTS, including the lowest one.
+- FALCON and HQC are excluded ONLY by the FIPS requirement (no FIPS among the reviewed sources covers them). Never write
+  that they are infeasible without that requirement. Hash-based schemes are not selected because of their size and time.
+- Memory is not a constraint of the model: never write "memory budgets" or "memory constraints" as something the model uses.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it
   does not say an algorithm is "best" in general.
 - Present each approach with: its idea, the security or correctness assumption the source states, the

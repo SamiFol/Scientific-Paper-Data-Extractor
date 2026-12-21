@@ -5,7 +5,7 @@ import re
 
 from pipeline import decision, method, config, evidence, llm, prompts
 from pipeline.agents.extractor import load_all
-from pipeline.common import fix_year
+from pipeline.common import CITE_RE, cite_parts, fix_year
 from pipeline.rules import GLOBAL_RULES
 
 TYPES = ("position", "empirical", "thesis", "decision")
@@ -180,6 +180,15 @@ def run(topic, venue=None):
         abstract = method.noun_fix(abstract, config.DOC_NOUN)
         abs_file.write_text(abstract, encoding="utf-8")
 
+    if config.PAPER_TYPE == "decision":      # the references list only what is cited: say how many of the sources that is
+        known = {f["cite_key"] for f in fise}
+        used = {k for t in written + [abstract] if not t.lstrip().startswith("## Review Method")
+                for m in CITE_RE.finditer(t) for k in cite_parts(m.group(1))} & known
+        for idx, t in enumerate(written):
+            if t.lstrip().startswith("## Review Method"):
+                written[idx] = method.noun_fix(method.review_method(fise, plan, config.DOC_NOUN, table=False, cited=len(used)), config.DOC_NOUN)
+                (config.SECTIONS_DIR / f"{idx + 1:02d}_{_slug(body_secs[idx]['title'])}.md").write_text(written[idx], encoding="utf-8")
+        body = "\n\n".join(written)
     draft = f"# {title}\n\n{abstract}\n\n{body}\n\n## References\n\n{_references(fise)}\n"
     config.DRAFT_FILE.write_text(draft, encoding="utf-8")
     print(f"  full draft: ~{_words(body) + _words(abstract)} words -> {config.DRAFT_FILE}")

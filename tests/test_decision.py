@@ -51,7 +51,8 @@ def test_pareto_drops_dominated_algorithms():
 def test_experiment_is_reproducible_and_stability_is_a_share():
     a, b = experiment(draws=200), experiment(draws=200)
     assert a == b
-    assert all(0 <= p["stability"] <= 1 and 0 <= p["stability_stress"] <= 1 for p in a["profiles"])
+    assert all(p["stability"] is None or 0 <= p["stability"] <= 1 for p in a["profiles"])
+    assert all((p["choice"] is None) == (p["stability"] is None) for p in a["profiles"])     # no choice, no stability value
     assert experiment(draws=200, seed=1)["profiles"] != a["profiles"] or True      # another seed may differ, never crashes
 
 
@@ -66,13 +67,49 @@ def test_sections_numbers_trace_to_results_and_pass_lint():
     assert not lint.blocking(res), lint.blocking(res)
 
 
-def test_ensure_decision_adds_the_two_code_sections_before_discussion():
-    d = {"outline": [{"id": 1, "title": "Introduction"}, {"id": 2, "title": "Discussion and Limitations"},
-                     {"id": 3, "title": "Conclusion"}]}
-    analyst.ensure_decision(d)
-    assert [s["title"] for s in d["outline"]] == ["Introduction", "Decision Model", "Evaluation", "Discussion and Limitations", "Conclusion"]
-    analyst.ensure_decision(d)
-    assert len(d["outline"]) == 5
+def test_decision_outline_is_always_the_nine_sections_in_order():
+    d = {"outline": [{"id": 1, "title": "Introduction", "key_points": ["k1"], "target_words": 300},
+                     {"id": 2, "title": "Post-Quantum Cryptographic Foundations", "key_points": ["f1"], "papers": ["[A, 2020]"]},
+                     {"id": 3, "title": "Discussion", "key_points": ["early"]},
+                     {"id": 4, "title": "Background and Related Work", "key_points": ["b1"]},
+                     {"id": 5, "title": "Discussion and Limitations", "key_points": ["d"]},
+                     {"id": 6, "title": "Conclusion"}]}
+    analyst.enforce_decision_outline(d)
+    titles = [s["title"] for s in d["outline"]]
+    assert titles == ["Abstract", "Introduction", "Background and Related Work", "Review Method", "Comparative Analysis",
+                      "Decision Model", "Evaluation", "Discussion and Limitations", "Conclusion"]
+    assert [s["id"] for s in d["outline"]] == list(range(1, 10))
+    bg = d["outline"][2]
+    assert "b1" in bg["key_points"] and "[A, 2020]" in bg["papers"]       # nothing the model planned is lost
+    code = {s["title"]: s["target_words"] for s in d["outline"]}
+    assert code["Decision Model"] == code["Evaluation"] == code["Review Method"] == 0 and code["Conclusion"] > 0
+    before = json.dumps(d)
+    analyst.enforce_decision_outline(d)
+    assert json.dumps(d) == before                                         # idempotent
+
+
+def test_dominance_explains_agreement_and_formal_definition_is_in_the_text():
+    r = experiment(draws=50)
+    sg = r["strategies"]
+    assert sg["choice_dominates_all"] == sg["cells_feasible"] == 174 and sg["choice_dominates_all_fips"] == sg["cells_feasible_fips"] == 130
+    r.pop("grid")
+    model, ev = decision.sections(r, "paper", first_table=3)
+    assert "Formal definition" in model and "TOPSIS" in model and "lexicographic" in model
+    assert "follows from dominance" in ev and "n/a" in ev
+
+
+def test_lint_flags_memory_as_a_model_constraint_only_for_decision():
+    fise = [{"cite_key": "[A, 2020]", "title": "t", "year": 2020}]
+    bad = "# T\n\n## Abstract\n\nShort text.\n\n## Introduction\n\nEngineers face memory budgets and time limits.\n\n## References\n\n- [A, 2020] x\n"
+    ok = bad.replace("face memory budgets and time limits", "may later add memory budgets, which the model does not use")
+    assert lint.lint(bad, fise, "decision")[lint.PROMISES] and not lint.lint(ok, fise, "decision")[lint.PROMISES]
+
+
+def test_review_method_says_how_many_sources_are_cited():
+    f = [{"cite_key": f"[A{i}, 2020]", "title": "t", "year": 2020} for i in range(17)]
+    t = method.review_method(f, "", "paper", table=False, cited=9)
+    assert "17 sources" in t and "Of these 17 sources, 9 are cited" in t
+    assert "listed in the references." in method.review_method(f, "", "paper", table=False, cited=17)
 
 
 def test_writer_writes_code_sections_and_results_json(tmp_path, monkeypatch):
