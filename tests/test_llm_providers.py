@@ -22,3 +22,22 @@ def test_anthropic_call_sets_default_max_tokens(monkeypatch):
     monkeypatch.setattr(llm, "_client", lambda provider: Fake)
     assert llm._call_openai("anthropic", "claude-sonnet-5-5", "x", "sys", False, None, 0.3) == "hi"
     assert seen["max_tokens"] == 8192
+
+
+def test_dropped_connection_is_retried_not_fatal(monkeypatch):
+    from pipeline import llm, config
+    class ReadError(Exception):
+        pass
+    calls = {"n": 0}
+
+    def fake(name, contents, system, json_out, max_tokens, temperature):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ReadError("[WinError 10053] connection aborted")
+        return "ok"
+    monkeypatch.setattr(llm, "_call_gemini", fake)
+    monkeypatch.setattr(llm, "_key", lambda p: "k")
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    monkeypatch.setattr(config, "FALLBACK_MODELS", [])
+    assert llm.call("gemini:gemini-x", "hi", "sys") == "ok" and calls["n"] == 2
+    assert llm.is_network_error(ConnectionResetError()) and not llm.is_network_error(ValueError())

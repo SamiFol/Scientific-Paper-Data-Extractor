@@ -162,6 +162,15 @@ def _clean(text, json_out):
     return text
 
 
+NETWORK_NAMES = ("ReadError", "ConnectError", "ConnectTimeout", "ReadTimeout", "WriteError", "PoolTimeout",
+                 "RemoteProtocolError", "NetworkError", "TimeoutException", "ConnectionError", "ServerDisconnected")
+
+
+def is_network_error(e):
+    """Dropped or timed-out connection (any HTTP client, including forks such as httpx2), not a bug in our code."""
+    return isinstance(e, (ConnectionError, TimeoutError)) or any(c.__name__ in NETWORK_NAMES for c in type(e).__mro__)
+
+
 def call(model, contents, system, json_out=False, max_tokens=None, temperature=0.3):
     # model list without duplicates (compare canonical provider:model)
     models, seen = [], set()
@@ -202,6 +211,11 @@ def call(model, contents, system, json_out=False, max_tokens=None, temperature=0
                     print(f"  {m} excluded: {str(e)[:150]}")
                     dead.add(m)
                 time.sleep(3 + random.random() * 3)  # short pause between models
+            except Exception as e:                 # a dropped connection must not crash a long run
+                if not is_network_error(e):
+                    raise
+                print(f"  [{m}] network error: {type(e).__name__}: {str(e)[:100]}")
+                time.sleep(3 + random.random() * 3)
 
         if len(dead) == len(models):
             raise RuntimeError("All models have configuration errors (key, model name, "
