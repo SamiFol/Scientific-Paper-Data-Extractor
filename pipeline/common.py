@@ -3,7 +3,9 @@ import hashlib
 import re
 
 # [Author et al., 2023] or [A, 2020; B, 2021]
-CITE_RE = re.compile(r"\[([^\[\]]+?,\s*(?:\d{4}|n\.d\.)(?:\s*;[^\[\]]+)?)\]")
+# [Author et al., 2023], [A, 2020; B, 2021] and with a locator: [Author, 2023, p. 5], [Author, 2023, Table 2]
+CITE_RE = re.compile(r"\[([^\[\]]*?[A-Za-z][^\[\]]*?,\s*(?:\d{4}[a-z]?|n\.d\.)(?:\s*,\s*[^\[\];]+)?(?:\s*;[^\[\]]+)?)\]")
+LOCATOR_RE = re.compile(r"^(.*?,\s*(?:\d{4}[a-z]?|n\.d\.))\s*,\s*(.+)$")
 PLACEHOLDER_RE = re.compile(r"\[TODO|TODO:|Target venue|Author Name|Anonymous Author", re.I)
 
 
@@ -12,9 +14,16 @@ def norm(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
+def split_locator(part):
+    """'Chhetri et al., 2025, Table 2' -> ('Chhetri et al., 2025', 'Table 2'); no locator -> (part, '')."""
+    part = norm(part)
+    m = LOCATOR_RE.match(part)
+    return (norm(m.group(1)), norm(m.group(2))) if m else (part, "")
+
+
 def cite_parts(group):
-    """'A, 2020; B, 2021' -> ['[A, 2020]', '[B, 2021]'] (the cite_key format)."""
-    return [f"[{norm(p)}]" for p in group.split(";")]
+    """'A, 2020; B, 2021' -> ['[A, 2020]', '[B, 2021]'] (the cite_key format); a locator is dropped."""
+    return [f"[{split_locator(p)[0]}]" for p in group.split(";")]
 
 
 def strip_code(text):

@@ -8,7 +8,7 @@ Reply ONLY with valid JSON containing exactly these fields:
 [fields]
 paper_title: text
 paper_type_recommendation:
-  type: one of position | empirical
+  type: one of position | empirical | thesis
   reason: text
   sections_to_remove_or_rewrite: list of text
 number_verification: list, each with:

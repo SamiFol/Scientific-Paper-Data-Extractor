@@ -2,7 +2,7 @@
 import json
 import re
 
-from pipeline import config, gate, llm, prompts
+from pipeline import config, evidence, gate, llm, prompts
 from pipeline.agents import reviewer, writer
 from pipeline.agents.extractor import load_all
 from pipeline.common import CITE_RE, cite_parts
@@ -29,7 +29,8 @@ def collect(review, files):
     """{section_file: [issue, ...]} from lint blockers and unsupported claims."""
     out = {}
     res = gate.lint.lint(config.DRAFT_FILE.read_text(encoding="utf-8"), load_all(), config.PAPER_TYPE,
-                         _read(config.PLAN_FILE), _read(config.RESULTS_FILE))
+                         _read(config.PLAN_FILE), _read(config.RESULTS_FILE), passages=evidence.load(),
+                         lookup=evidence.lookup_for(load_all()))
     for cat in gate.lint.BLOCKING:
         for item in res.get(cat, []):
             f = locate(item, files)
@@ -71,10 +72,12 @@ def rebuild(fise):
 def run(rounds=MAX_ROUNDS):
     """Return the blockers left after the loop (empty list = gate-clean)."""
     fise = load_all()
+    lookup = evidence.lookup_for(fise)
     for n in range(1, rounds + 1):
         review = json.loads(_read(config.REVIEW_FILE) or "null")
         blockers, _ = gate.evaluate(_read(config.DRAFT_FILE), fise, None, review, config.PAPER_TYPE,
-                                    _read(config.PLAN_FILE), _read(config.RESULTS_FILE))
+                                    _read(config.PLAN_FILE), _read(config.RESULTS_FILE), evidence.load(),
+                                    lookup=lookup)
         blockers = [b for b in blockers if not b.startswith("review: stale") and "no review" not in b]
         if not blockers:
             print(f"[fix] nothing to fix (round {n})")
@@ -91,5 +94,6 @@ def run(rounds=MAX_ROUNDS):
         reviewer.run()
     review = json.loads(_read(config.REVIEW_FILE) or "null")
     blockers, _ = gate.evaluate(_read(config.DRAFT_FILE), fise, None, review, config.PAPER_TYPE,
-                                _read(config.PLAN_FILE), _read(config.RESULTS_FILE))
+                                _read(config.PLAN_FILE), _read(config.RESULTS_FILE), evidence.load(),
+                                lookup=lookup)
     return blockers

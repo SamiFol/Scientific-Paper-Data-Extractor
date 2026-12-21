@@ -1,13 +1,14 @@
 """Agent 3: write the paper section by section, following the global rules and framework_spec."""
+import hashlib
 import json
 import re
 from pathlib import Path
 
-from pipeline import config, llm, prompts
+from pipeline import method, config, evidence, llm, prompts
 from pipeline.agents.extractor import load_all
 from pipeline.rules import GLOBAL_RULES
 
-TYPES = ("position", "empirical")
+TYPES = ("position", "empirical", "thesis")
 CONTEXT_KEYS = ("paper_title", "research_gap", "novelty_statement", "framework_spec", "hypotheses",
                 "evaluation_plan", "themes", "comparison_table")
 
@@ -35,7 +36,7 @@ def _first_sentence(text):
     return re.split(r"(?<=[.!?])\s", body, maxsplit=1)[0][:160]
 
 
-def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan="", results=""):
+def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan="", results="", excerpts=""):
     target = int(sec.get("target_words") or 400)
     level = int(sec.get("level") or 2)
     head = "#" * level + " " + sec["title"]
@@ -53,7 +54,8 @@ def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, p
         cite_keys=", ".join(f["cite_key"] for f in fise), plan=plan or "NONE",
         results=results or "NONE (no experiment has been run)",
         status=status or "NONE (no experiments of our own)", analysis=dump(ctx),
-        sheets=dump(_sources(sec, fise)), openings=dump(openings),
+        sheets=dump(_sources(sec, fise)), excerpts=excerpts or "NONE (RAG is off: use the sheets)",
+        openings=dump(openings),
         previous_end=" ".join(written[-1].split()[-200:]) if written else "(first section)",
         index=i, section_title=sec["title"], goal=sec.get("goal"), key_points=kp, target=target,
         min_words=int(target * 0.9), extras="\n".join(extras), head=head)
@@ -74,6 +76,20 @@ def _references(fise):
     return "\n".join(lines)
 
 
+def _drop_stale_sections(body_secs):
+    """A new outline (analysis changed) must not reuse sections or the abstract written for the old one."""
+    sig = hashlib.sha256("\n".join(f"{s['level']}|{s['title']}" for s in body_secs).encode()).hexdigest()[:16]
+    marker = config.SECTIONS_DIR / ".outline"
+    old = marker.read_text(encoding="utf-8").strip() if marker.exists() else None
+    if old != sig:
+        stale = list(config.SECTIONS_DIR.glob("*.md"))
+        if stale:
+            print(f"[3] the outline changed: removing {len(stale)} section file(s) written for the old outline")
+        for f in stale:
+            f.unlink()
+        marker.write_text(sig, encoding="utf-8")
+
+
 def run(topic, venue=None):
     config.ensure_dirs()
     analysis = json.loads(config.ANALYSIS_FILE.read_text(encoding="utf-8"))
@@ -90,15 +106,34 @@ def run(topic, venue=None):
         if not results and s_["title"].lower().lstrip("0123456789. ").startswith(("results", "experimental results")):
             print(f"[3] no results.json: skipping section '{s_['title']}' (no invented results)")
     body_secs = [s for s in outline if not s["title"].lower().lstrip("0123456789. ").startswith(skip)]
+    index = None
+    if config.USE_RAG:                    # --rag: index the PDFs once, then retrieve passages per section
+        index = evidence.open_index()
+        evidence.build_index(index)
+    _drop_stale_sections(body_secs)
     written, openings = [], []
     for i, sec in enumerate(body_secs, 1):
         f = config.SECTIONS_DIR / f"{i:02d}_{_slug(sec['title'])}.md"
-        if f.exists():
+        if config.PAPER_TYPE == "thesis" and method.is_method_title(sec["title"]):
+            text = method.review_method(fise, plan)          # code-written: describes what this project really did
+            f.write_text(text, encoding="utf-8")
+        elif f.exists():
             print(f"[3] skipping section {i} (already written)")
             text = f.read_text(encoding="utf-8")
         else:
             print(f"[3] writing section {i}/{len(body_secs)}: {sec['title']}")
-            text = _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan, results)
+            excerpts = ""
+            if index is not None:
+                excerpts, found = evidence.for_section(sec, fise, index=index)
+                evidence.save(found)
+            text = _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan, results,
+                                  excerpts)
+            if config.PAPER_TYPE == "thesis" and sec["title"].lower().lstrip("0123456789. ").startswith("comparative") \
+                    and "reported performance of the algorithms" not in text.lower():
+                perf = method.find_perf_table(fise, config.PAPERS_DIR)
+                if perf:                      # tables built by code from the source's own table
+                    text = method.replace_tables(text, method.comparison_tables(*perf[:3]))
+                    evidence.save({perf[0]: [perf[3]]})     # the source page is evidence: its numbers are traceable
             f.write_text(text, encoding="utf-8")
         written.append(text)
         openings.append(_first_sentence(text))

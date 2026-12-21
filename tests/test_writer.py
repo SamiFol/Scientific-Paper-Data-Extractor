@@ -33,3 +33,20 @@ def test_results_json_is_passed_to_writer(tmp_path, monkeypatch):
     config.RESULTS_FILE.write_text('{"em": 0.4321}')
     writer.run("topic")
     assert any("0.4321" in p for p in seen) and list(config.SECTIONS_DIR.glob("*results*"))
+
+
+def test_new_outline_drops_sections_and_abstract_of_the_old_one(tmp_path, monkeypatch):
+    setup(tmp_path, monkeypatch)
+    writer.run("topic")
+    (config.SECTIONS_DIR / "00_abstract.md").write_text("## Abstract\n\nOLD ABSTRACT")
+    old = next(config.SECTIONS_DIR.glob("01_*.md"))
+    old.write_text("## Introduction\n\nOLD INTRO")
+    # same outline: nothing is rewritten
+    writer.run("topic")
+    assert "OLD INTRO" in old.read_text()
+    # new outline: the old files are removed and rewritten
+    new = [dict(OUTLINE[0], title="Review Method")] + OUTLINE[1:]
+    config.ANALYSIS_FILE.write_text(json.dumps({"paper_title": "T", "outline": new}))
+    writer.run("topic")
+    assert not old.exists() and "OLD ABSTRACT" not in (config.SECTIONS_DIR / "00_abstract.md").read_text()
+    assert list(config.SECTIONS_DIR.glob("01_review-method.md"))

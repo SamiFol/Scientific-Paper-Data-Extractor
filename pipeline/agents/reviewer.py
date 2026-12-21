@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from pipeline import config, lint, llm, prompts
+from pipeline import config, evidence, lint, llm, prompts
 from pipeline.common import sha256
 from pipeline.agents.extractor import load_all
 from pipeline.rules import GLOBAL_RULES
@@ -25,7 +25,7 @@ def run():
         results=_read(config.RESULTS_FILE) or "NONE", status=_read(config.STATUS_FILE) or "NONE",
         previous_draft=_read(config.PREVIOUS_DRAFT) or "(none)",
         missing=json.dumps(analysis.get("missing_related_work", [])),
-        sheets=json.dumps(fise, ensure_ascii=False), draft=draft)
+        sheets=json.dumps(fise, ensure_ascii=False), evidence=evidence.as_text() or "NONE (RAG was off)", draft=draft)
     data = json.loads(llm.call(config.MODEL_SMART, prompt, SYSTEM, json_out=True,
                                max_tokens=config.MAX_OUT_ANALYZE))
     data["_draft_sha256"] = sha256(draft)   # lets the gate detect a stale review

@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from pipeline import config
+from pipeline import config, evidence
 from pipeline import lint
 from pipeline.agents.extractor import load_all
 from pipeline.common import sha256
@@ -12,10 +12,10 @@ class GateError(RuntimeError):
     """The draft is not allowed to be exported."""
 
 
-def evaluate(draft, fise, analysis, review, paper_type, plan_text="", results_text=""):
+def evaluate(draft, fise, analysis, review, paper_type, plan_text="", results_text="", passages=None, lookup=None):
     """Return (blockers, warnings) as lists of strings; pure, no I/O."""
     blockers, warnings = [], []
-    res = lint.lint(draft, fise, paper_type, plan_text, results_text)
+    res = lint.lint(draft, fise, paper_type, plan_text, results_text, passages=passages, lookup=lookup)
     for cat, n in lint.blocking(res):
         blockers.append(f"lint: {cat}: {n} (e.g. {res[cat][0][:90]})")
 
@@ -54,9 +54,11 @@ def run(force=False):
     draft_path = Path(config.DRAFT_FILE)
     if not draft_path.exists():
         raise GateError(f"No draft found at {draft_path}; run the write step first.")
+    fise = load_all()
     blockers, warnings = evaluate(
-        draft_path.read_text(encoding="utf-8"), load_all(), _load_json(config.ANALYSIS_FILE),
-        _load_json(config.REVIEW_FILE), config.PAPER_TYPE, _read(config.PLAN_FILE), _read(config.RESULTS_FILE))
+        draft_path.read_text(encoding="utf-8"), fise, _load_json(config.ANALYSIS_FILE),
+        _load_json(config.REVIEW_FILE), config.PAPER_TYPE, _read(config.PLAN_FILE), _read(config.RESULTS_FILE),
+        evidence.load(), lookup=evidence.lookup_for(fise))
     for w in warnings:
         print(f"[gate] !!! WARNING: {w}")
     if blockers and not force:

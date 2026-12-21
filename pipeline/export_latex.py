@@ -15,7 +15,7 @@ import shutil
 from pathlib import Path
 
 from pipeline import config
-from pipeline.common import CITE_RE, norm, strip_code
+from pipeline.common import CITE_RE, norm, split_locator, strip_code
 
 class LatexExportError(RuntimeError):
     """Leftover placeholders or unresolved citations."""
@@ -82,8 +82,12 @@ def inline(text, cmap):
 
     # citari [Autor et al., 2023] / [A, 2020; B, 2021]
     def cite(m):
-        keys = [cmap.get(_norm(p)) for p in m.group(1).split(";")]
-        return put(r"\cite{" + ",".join(keys) + "}") if keys and all(keys) else m.group(0)
+        parts = m.group(1).split(";")
+        keys = [cmap.get(_norm(split_locator(p)[0])) for p in parts]
+        if not (keys and all(keys)):
+            return m.group(0)
+        loc = split_locator(parts[0])[1] if len(parts) == 1 else ""      # [Author, 2023, p. 5] -> \cite[p. 5]{key}
+        return put((r"\cite[" + esc(loc) + "]{" if loc else r"\cite{") + ",".join(keys) + "}")
 
     text = re.sub(r"\[([^\[\]]+)\]", cite, text)
 
@@ -296,8 +300,9 @@ def find_problems(title, secs, cmap):
             problems.append(f"placeholder in '{name}': {m.group(0)[:60]}")
         for m in CITE_RE.finditer(text):
             for part in m.group(1).split(";"):
-                if norm(part) not in cmap:
-                    problems.append(f"unresolved citation in '{name}': [{norm(part)}]")
+                base = split_locator(part)[0]
+                if base not in cmap:
+                    problems.append(f"unresolved citation in '{name}': [{base}]")
     return problems
 
 

@@ -11,6 +11,8 @@ def cite_key(f):
     names = []
     for a in authors[:3]:
         a = a.get("name", "") if isinstance(a, dict) else str(a)
+        if "national institute of standards" in a.lower():      # NIST standards: "[NIST, 2024]", not "[Technology, 2024]"
+            a = "NIST"
         a = a.replace("∗", "").replace("†", "").replace("‡", "").strip()
         names.append(a.split()[-1] if a else "Unknown")
     year = f.get("year") or "n.d."

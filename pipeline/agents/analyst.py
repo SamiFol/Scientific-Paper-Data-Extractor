@@ -1,5 +1,6 @@
 """Agent 2: analysis, number verification, gap, novelty, hypotheses, evaluation plan, outline."""
 import json
+import re
 from pathlib import Path
 
 from pipeline import config, llm, prompts
@@ -7,12 +8,27 @@ from pipeline.agents.extractor import compact, load_all
 from pipeline.rules import GLOBAL_RULES
 
 
+def ensure_conclusion(data):
+    """Every paper ends with a conclusion: add one when the outline has none (the model sometimes forgets)."""
+    out = data.get("outline") or []
+    if out and not any(re.search(r"conclusion", s.get("title", ""), re.I) for s in out):
+        out.append({"id": max((s.get("id") or 0) for s in out) + 1, "title": "Conclusion", "level": 2,
+                    "goal": "Summarize the findings of the sections above, the limits of this work and open problems; "
+                            "no new claims, numbers or citations that are not already in the paper.",
+                    "key_points": ["Summary of the main findings, section by section", "Limits of this work",
+                                   "Open problems and future work"], "papers": [], "target_words": 400})
+    return data
+
+
 def _read(path):
     return Path(path).read_text(encoding="utf-8").strip() if path and Path(path).exists() else ""
 
 
 def _system(paper_type):
-    spec = prompts.load("analyst_outline_position" if paper_type == "position" else "analyst_outline_empirical")
+    if paper_type == "thesis":
+        spec = prompts.load("analyst_outline_thesis")
+    else:
+        spec = prompts.load("analyst_outline_position" if paper_type == "position" else "analyst_outline_empirical")
     return prompts.load("analyst", global_rules=GLOBAL_RULES, outline_spec=spec)
 
 
@@ -39,6 +55,7 @@ def run(topic):
     raw = llm.call(config.MODEL_SMART, prompt, _system(config.PAPER_TYPE), json_out=True,
                    max_tokens=config.MAX_OUT_ANALYZE)
     data = json.loads(raw)
+    ensure_conclusion(data)
     config.ANALYSIS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     total = sum(s.get("target_words", 0) for s in data.get("outline", []))
     bad = [v for v in data.get("number_verification", []) if v.get("status") != "correct"]

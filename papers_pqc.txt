@@ -1,0 +1,24 @@
+# Post-quantum cryptography reading list: <file name> <PDF link>. Used by: python -m pipeline.download papers_pqc.txt
+# Quantum threat
+shor1997_factoring.pdf            https://arxiv.org/pdf/quant-ph/9508027
+grover1996_search.pdf             https://arxiv.org/pdf/quant-ph/9605043
+gidney2019_rsa2048.pdf            https://arxiv.org/pdf/1905.09749
+# Lattice-based
+peikert2015_lattice_decade.pdf    https://eprint.iacr.org/2015/939.pdf
+kyber_spec_round3.pdf             https://www.pq-crystals.org/kyber/data/kyber-specification-round3-20210131.pdf
+dilithium2017.pdf                 https://eprint.iacr.org/2017/633.pdf
+# Hash-based
+sphincs_plus_r3_1.pdf             https://sphincs.org/data/sphincs%2B-r3.1-specification.pdf
+# NIST standards and report
+nist_fips203_mlkem.pdf            https://nvlpubs.nist.gov/nistpubs/fips/nist.fips.203.pdf
+nist_fips204_mldsa.pdf            https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf
+nist_fips205_slhdsa.pdf           https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf
+nist_ir8413_round3.pdf            https://nvlpubs.nist.gov/nistpubs/ir/2022/NIST.IR.8413-upd1.pdf
+# Attacks on candidates
+castryck2022_sidh_attack.pdf      https://eprint.iacr.org/2022/975.pdf
+beullens2022_rainbow.pdf          https://eprint.iacr.org/2022/214.pdf
+# Surveys and migration
+survey_pqc_2025.pdf               https://arxiv.org/pdf/2510.10436
+survey_code_based.pdf             https://arxiv.org/pdf/2201.07119
+analysis_code_lattice_2025.pdf    https://arxiv.org/pdf/2505.08791
+sok_pqc_adoption.pdf              https://arxiv.org/pdf/2611.08442

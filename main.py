@@ -1,7 +1,8 @@
 """Entry point.
   python main.py "Topic" "Venue"                           # full pipeline, up to PDF (gate in front of export)
-  python main.py --step extract|analyze|literature|write|review|fix|lint|gate|latex|pdf "Topic" "Venue"
+  python main.py --step index|extract|audit|submit|analyze|literature|write|review|fix|lint|gate|latex|pdf "Topic" "Venue"
   python main.py --type position --name RCTA --pages 8 "Topic" "Venue"
+  python main.py --type thesis --rag --pages 40 "Topic" "University"   # literature-review thesis, RAG evidence
   python main.py --draft old.md "Topic" "Venue"            # audit + rewrite an existing draft
   python main.py --force ...                               # export despite gate blockers (loudly)
 Optional files in the project folder:
@@ -13,15 +14,16 @@ import argparse
 import sys
 
 from pipeline import config
-LLM_STEPS = ("extract", "analyze", "write", "review", "fix")
+LLM_STEPS = ("extract", "analyze", "write", "review", "fix", "audit")
 
 
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("topic", nargs="?", default="Paper topic")
     p.add_argument("venue", nargs="?", default="Target venue")
-    p.add_argument("--step", choices=[*LLM_STEPS, "literature", "lint", "gate", "latex", "pdf", "all"], default="all")
-    p.add_argument("--type", choices=["position", "empirical"], help="position = no results of our own")
+    p.add_argument("--step", choices=[*LLM_STEPS, "index", "literature", "lint", "gate", "latex", "pdf", "submit", "all"], default="all")
+    p.add_argument("--type", choices=["position", "empirical", "thesis"],
+                   help="position = no results of our own; thesis = long literature review (chapters)")
     p.add_argument("--name", help="the ONE name of the proposed framework")
     p.add_argument("--pages", type=int, help="page limit (target length ~550 words/page)")
     p.add_argument("--words", type=int, help="target body length in words")
@@ -30,6 +32,7 @@ def build_parser():
     p.add_argument("--template-dir", help="venue template folder (.cls/.sty/.bst, optional template.json)")
     p.add_argument("--anonymous", action="store_true", help="anonymous submission: no author names in the LaTeX")
     p.add_argument("--bib", help="BibTeX file (default: refs.bib in the project root, if present)")
+    p.add_argument("--manuscript", help="manuscript file (md/txt) to audit with --step audit")
     p.add_argument("--author", help="authors for LaTeX (default: Anonymous Authors)")
     p.add_argument("--twocolumn", action="store_true", help="two-column LaTeX")
     p.add_argument("--fresh", action="store_true", help="delete analysis, sections and draft before running")
@@ -37,6 +40,8 @@ def build_parser():
     p.add_argument("--no-fix", action="store_true", help="skip the automatic fix loop in the full run")
     p.add_argument("--no-literature", action="store_true", help="skip arXiv/DBLP lookup in the full run")
     p.add_argument("--download", action="store_true", help="literature: download found arXiv PDFs into papers/")
+    p.add_argument("--rag", action="store_true", help="writer: give each section passages retrieved from the PDFs (RAG)")
+    p.add_argument("--rag-k", type=int, help="RAG: passages per section (default 8)")
     p.add_argument("--force", action="store_true", help="export even if the quality gate has blockers")
     p.add_argument("--allow-fallback", action="store_true", help="PDF: allow TikZ-as-text retry / HTML fallback")
     return p
@@ -56,6 +61,10 @@ def apply_args(a):
         config.TARGET_WORDS = a.words
     if a.draft:
         config.PREVIOUS_DRAFT = a.draft
+    if a.rag:
+        config.USE_RAG = True
+    if a.rag_k:
+        config.RAG_PASSAGES = a.rag_k
 
 
 def _final_notes():
@@ -80,8 +89,8 @@ def main(argv=None):
     if step in LLM_STEPS or step == "all":
         config.require_api_key()
 
-    from pipeline import cache, export_latex, export_pdf, fixloop, gate, lint   # noqa: E401  (after config is set)
-    from pipeline.agents import analyst, extractor, literature, reviewer, writer
+    from pipeline import cache, evidence, export_latex, export_pdf, fixloop, gate, lint   # noqa: E401  (after config is set)
+    from pipeline.agents import analyst, auditor, extractor, literature, reviewer, writer
 
     try:
         if a.fresh:
@@ -90,6 +99,8 @@ def main(argv=None):
             cache.check(a.topic)
         if step in ("extract", "all"):
             extractor.run(strict=a.strict_extract)
+        if step in ("index", "all"):             # RAG index (no LLM call, no key needed)
+            evidence.build_index()
         if step in ("analyze", "all"):
             analyst.run(a.topic)
         if step == "literature" or (step == "all" and not a.no_literature):
@@ -98,6 +109,8 @@ def main(argv=None):
             writer.run(a.topic, a.venue)
         if step in ("analyze", "write", "all"):
             cache.save(a.topic)
+        if step == "audit":
+            auditor.run(a.manuscript)
         if step in ("review", "all"):
             reviewer.run()
         if step == "fix" or (step == "all" and not a.no_fix):
@@ -112,9 +125,18 @@ def main(argv=None):
             export_latex.convert_file(author=a.author, twocolumn=a.twocolumn, template_dir=a.template_dir,
                                       anonymous=a.anonymous, bib_file=a.bib)
         if step in ("pdf", "all"):
-            export_pdf.run(allow_fallback=a.allow_fallback)
+            export_pdf.run(allow_fallback=a.allow_fallback or step == "all")   # one command: never stop at a blocked LaTeX engine
+        if step in ("submit", "all"):
+            from pipeline import submission
+            submission.run(anonymous=a.anonymous)
     except (gate.GateError, export_latex.LatexExportError, extractor.ExtractError, RuntimeError) as e:
         print(f"[error] {e}", file=sys.stderr)
+        if step == "all":                        # still tell the user what is missing for submission
+            try:
+                from pipeline import submission
+                submission.run(anonymous=a.anonymous)
+            except SystemExit:
+                pass
         return 1
     _final_notes()
     print("Done. See the out/ folder; human checklist: README.md, out/human_todo.md")

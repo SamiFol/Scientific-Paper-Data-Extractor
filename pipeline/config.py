@@ -38,8 +38,6 @@ FALLBACK_MODELS = [
     for m in os.getenv(
         "FALLBACK_MODELS",
         "gemini:gemini-3.1-flash-lite,"
-        "gemini:gemini-3-flash-preview,"
-        "gemini:gemini-flash-lite-latest,"
         "mistral:mistral-small-latest,"
         "openrouter:meta-llama/llama-3.3-70b-instruct:free,"
         "groq:llama-3.3-70b-versatile,"
@@ -60,11 +58,16 @@ MAX_OUT_WRITE = 8000
 MAX_OUT_OTHER = int(os.getenv("MAX_OUT_OTHER", "12000"))    # output cap for non-Gemini providers
 
 # --- Paper settings (overridden from the command line) ---
-PAPER_TYPE = os.getenv("PAPER_TYPE", "position")     # position = no results of our own | empirical
+PAPER_TYPE = os.getenv("PAPER_TYPE", "position")     # position = no results of our own | empirical | thesis (literature review)
 FRAMEWORK_NAME = os.getenv("FRAMEWORK_NAME", "")     # empty = the analyst picks ONE name
 PAGE_LIMIT = os.getenv("PAGE_LIMIT", "")
 TEMPLATE = os.getenv("TEMPLATE", "")
 PREVIOUS_DRAFT = None                                # old draft to audit (--draft)
+
+# --- RAG evidence for the writer (--rag): passages retrieved from the PDFs, verbatim, with page numbers ---
+USE_RAG = os.getenv("USE_RAG", "").lower() in ("1", "true", "yes")
+RAG_PASSAGES = int(os.getenv("RAG_PASSAGES", "8"))             # passages given to the writer per section
+RAG_EMBEDDING = os.getenv("RAG_EMBEDDING", "default")          # "hash" = offline test mode
 
 
 def page_limit():
@@ -94,6 +97,8 @@ def _apply_root(root):
     g["VERIFY_FILE"] = root / "verify_claims.txt"    # numbers to verify in the sources, one per line
     g["PLAN_FILE"] = root / "plan.txt"               # author-decided targets/budgets, used verbatim
     g["RESULTS_FILE"] = out / "results.json"         # real measurements (written by experiment analysis)
+    g["EVIDENCE_FILE"] = out / "evidence.json"       # passages the writer saw, per cite_key (numbers in them are traceable)
+    g["RAG_STORE"] = Path(os.getenv("RAG_STORE") or root / ".rag_store")
 
 
 def set_root(root):

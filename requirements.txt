@@ -2,6 +2,7 @@
 google-genai>=3.1,<4
 openai>=3.49,<4
 pypdf>=6.17,<7
+fonttools>=4.50          # lets pypdf decode CFF Type1 fonts (silences the warning)
 certifi>=2024.1.1       # CA certificates for arXiv/DBLP lookups
 python-dotenv>=1.2,<2
 # MCP server + RAG + notebook (mcp_server/, notebooks/)
@@ -10,7 +11,7 @@ chromadb>=1.0,<2           # local vector store for RAG
 nbformat>=5.9              # notebook writes notes
 ipykernel>=6.29            # to run the notebook
 # optional: HTML->PDF fallback (export_pdf.py --allow-fallback)
-# markdown>=3.11,<4
-# xhtml2pdf>=0.2.28,<0.3
+markdown>=3.11,<4
+xhtml2pdf>=0.2.28,<0.3
 # tests
 # pytest>=9.1,<10

@@ -17,5 +17,8 @@ Missing related work noted by the analyzer: {{MISSING}}
 Source sheets:
 {{SHEETS}}
 
+Passages retrieved from the PDFs while writing (verbatim, with page; also valid evidence):
+{{EVIDENCE}}
+
 DRAFT:
 {{DRAFT}}

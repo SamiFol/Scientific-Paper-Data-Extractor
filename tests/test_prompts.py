@@ -28,7 +28,7 @@ def test_every_prompt_file_is_used_and_every_load_has_a_file():
     root = Path(__file__).resolve().parent.parent
     code = "\n".join(p.read_text(encoding="utf-8") for d in ("pipeline", "experiment", "mcp_server") for p in (root / d).rglob("*.py"))
     used = set(re.findall(r'prompts\.load\(\s*"([a-z0-9_]+)"', code))
-    used |= {"writer_type_position", "writer_type_empirical",                       # loaded with an f-string
+    used |= {"writer_type_position", "writer_type_empirical", "writer_type_thesis",   # loaded with an f-string
              "analyst_outline_position", "analyst_outline_empirical"}               # loaded via a conditional
     files = {p.stem for p in (root / "prompts").glob("*.md")}
     assert used == files, f"unused: {files - used}; missing: {used - files}"
@@ -69,3 +69,10 @@ def test_prompt_files_are_text_not_json_and_keep_the_keys_the_code_reads(tmp_pat
     rv = prompts.load("reviewer", global_rules="G")
     for k in ("claims", "status", "abstract_conclusion_mismatches", "change_log", "human_items"):
         assert f'"{k}":' in rv
+
+
+def test_ensure_conclusion_appends_once():
+    from pipeline.agents.analyst import ensure_conclusion
+    d = {"outline": [{"id": 1, "title": "Introduction"}, {"id": 2, "title": "Comparison"}]}
+    ensure_conclusion(d); ensure_conclusion(d)
+    assert [s["title"] for s in d["outline"]] == ["Introduction", "Comparison", "Conclusion"] and d["outline"][-1]["id"] == 3

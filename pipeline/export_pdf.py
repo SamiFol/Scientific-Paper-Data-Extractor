@@ -21,6 +21,16 @@ def find_engine():
     return next((e for e in ENGINES if shutil.which(e)), None)
 
 
+def _engines():
+    """Every installed engine, the preferred one first: if one cannot even start, the next one is tried."""
+    first = find_engine()
+    return [first] + [e for e in ENGINES if e != first and shutil.which(e)] if first else []
+
+
+class EngineUnavailable(RuntimeError):
+    """No LaTeX engine could be started (missing, crashed on startup, or blocked by a Windows policy)."""
+
+
 # Windows exit codes that mean the program could not even start (not a LaTeX error in the paper)
 STARTUP_CRASH = {3221225785: "0xC0000139 entry point not found", 3221225781: "0xC0000135 DLL not found",
                  3221225477: "0xC0000005 access violation"}
@@ -51,11 +61,8 @@ def _explain_failure(cmd, r, tex, engine):
                         f"Full log: {log}\nRun by hand: cd {tex.parent} && {' '.join(cmd)}")
 
 
-def compile_latex(tex_path, pdf_path=None):
-    tex = Path(tex_path).resolve()
-    engine = find_engine()
-    if not engine:
-        raise RuntimeError("No LaTeX engine found (tectonic/latexmk/pdflatex/xelatex).")
+def _build(tex, engine):
+    """Run one engine. Raises EngineUnavailable if it cannot start, RuntimeError for a real LaTeX error."""
     if engine == "tectonic":
         runs = [[engine, tex.name]]
     elif engine == "latexmk":
@@ -63,12 +70,35 @@ def compile_latex(tex_path, pdf_path=None):
     else:  # latex, bibtex (if refs.bib is used), latex twice: references and hyperlinks
         once = [engine, "-interaction=nonstopmode", "-halt-on-error", tex.name]
         runs = [once] + ([["bibtex", tex.stem]] if "\\bibliography{" in tex.read_text(encoding="utf-8") else []) + [once, once]
-
     print(f"[pdf] compiling with {engine}...")
     for cmd in runs:
-        r = _run(cmd, tex.parent)
+        try:
+            r = _run(cmd, tex.parent)
+        except OSError as e:       # for example WinError 4551: an Application Control policy blocked the file
+            raise EngineUnavailable(f"{engine} cannot be started: {e}")
         if r.returncode != 0:
-            raise _explain_failure(cmd, r, tex, engine)
+            err = _explain_failure(cmd, r, tex, engine)
+            raise (EngineUnavailable if r.returncode in STARTUP_CRASH else RuntimeError)(str(err))
+
+
+def compile_latex(tex_path, pdf_path=None):
+    tex = Path(tex_path).resolve()
+    engines = _engines()
+    if not engines:
+        raise EngineUnavailable("No LaTeX engine found (tectonic/latexmk/pdflatex/xelatex).")
+    problems = []
+    for engine in engines:
+        try:
+            _build(tex, engine)
+            break
+        except EngineUnavailable as e:
+            problems.append(str(e))
+            if engine != engines[-1]:
+                print(f"[pdf] WARNING: {engine} could not run; trying the next engine.")
+    else:
+        raise EngineUnavailable("No LaTeX engine could be started:\n  - " + "\n  - ".join(problems)
+                                + "\nInstall MiKTeX (pdflatex) or upload out/paper.tex and out/refs.bib to Overleaf, "
+                                  "or use --allow-fallback for a draft-quality PDF.")
 
     for ext in (".aux", ".log", ".out", ".fls", ".fdb_latexmk", ".toc", ".bbl", ".blg", ".xdv"):
         tex.with_suffix(ext).unlink(missing_ok=True)   # remove auxiliary files
@@ -137,6 +167,11 @@ def run(tex_path=None, md_path=None, pdf_path=None, allow_fallback=False):
             export_latex.convert_file(md_path, tex_path)
         try:
             pdf = compile_latex(tex_path, pdf_path)
+        except EngineUnavailable:
+            if not allow_fallback:
+                raise
+            print("[pdf] WARNING: no LaTeX engine can run; using the HTML fallback (lower quality, NOT for submission).")
+            pdf = html_to_pdf(md_path, pdf_path)
         except RuntimeError:
             if not allow_fallback:
                 raise

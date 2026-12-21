@@ -26,3 +26,11 @@ def test_todo_fails_unless_lenient():
 def test_list_and_table_conversion():
     tex = ex.md_to_latex(doc("- a\n- b\n\n| x | y |\n|---|---|\n| 1 | 2 |"))
     assert r"\begin{itemize}" in tex and r"\begin{tabular}" in tex
+
+
+def test_citation_with_locator_becomes_cite_with_optional_argument():
+    from pipeline import export_latex
+    md = ("# T\n\n## Intro\n\nA fact [Yao et al., 2023, Table 2] and [Yao et al., 2023, p. 5-6; Yao et al., 2023].\n\n"
+          "## References\n\n- [Yao et al., 2023] Yao (2023). Title. Venue\n")
+    tex = export_latex.md_to_latex(md)
+    assert r"\cite[Table 2]{yao2023}" in tex and "[Yao et al." not in tex
