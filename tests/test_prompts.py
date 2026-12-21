@@ -28,8 +28,8 @@ def test_every_prompt_file_is_used_and_every_load_has_a_file():
     root = Path(__file__).resolve().parent.parent
     code = "\n".join(p.read_text(encoding="utf-8") for d in ("pipeline", "experiment", "mcp_server") for p in (root / d).rglob("*.py"))
     used = set(re.findall(r'prompts\.load\(\s*"([a-z0-9_]+)"', code))
-    used |= {"writer_type_position", "writer_type_empirical", "writer_type_thesis",   # loaded with an f-string
-             "analyst_outline_position", "analyst_outline_empirical"}               # loaded via a conditional
+    used |= {"writer_type_position", "writer_type_empirical", "writer_type_thesis", "writer_type_decision",   # loaded with an f-string
+             "analyst_outline_position", "analyst_outline_empirical", "analyst_outline_thesis", "analyst_outline_decision"}               # loaded via a conditional
     files = {p.stem for p in (root / "prompts").glob("*.md")}
     assert used == files, f"unused: {files - used}; missing: {used - files}"
 

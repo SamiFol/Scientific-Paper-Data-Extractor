@@ -1,0 +1,35 @@
+Outline for a SHORT CONFERENCE PAPER (IEEE two-column, about 6 pages) that combines a compact review of the fixed
+set of sources with ONE own contribution: a decision model (constraint-first selection of post-quantum algorithms) and
+its computed scenario-grid evaluation. The code writes the sections "Review Method", "Decision Model" and "Evaluation"
+and the tables of "Comparative Analysis" from the source tables and from out/results.json; you only plan them.
+Use level 2 ("##") only, no level-3 entries. In this order, with these exact titles:
+  Abstract (target_words 0);
+  Introduction (about 400 words): the practical problem (an engineer must choose among post-quantum algorithms under
+    constraints), the gap the sources leave (they describe algorithms and adoption, not constraint-driven selection),
+    3 research questions answerable from the review or the computed evaluation, the contribution in one paragraph (a
+    compact review + a decision model evaluated on a scenario grid computed from the figures reported by one source),
+    and the structure of the paper;
+  Background and Related Work (about 450 words): the quantum threat, the algorithm families and their status as the
+    sources state it, notable breaks as the sources report them, existing adoption studies and tools named in the sources;
+  Review Method (target_words 0, written by the code);
+  Comparative Analysis (about 350 words of prose; the code inserts the two tables): what the reported performance
+    table shows, what it does not (hardware not stated, different operations), where sources disagree;
+  Decision Model (target_words 0, written by the code);
+  Evaluation (target_words 0, written by the code);
+  Discussion and Limitations (about 450 words): what the computed findings mean for a practitioner, threats to
+    validity (one source table, perturbation instead of measurement, illustrative budgets, no real deployment), and what
+    would be needed to extend this work;
+  Conclusion (about 200 words).
+The sum of target_words over the sections you plan must be about 60 percent of the requested length, because the code
+sections and the tables take the rest. Put in "papers" the cite_keys each entry may use.
+Fields written for a framework paper are used differently here:
+  framework_spec = the decision model (inputs = the four constraints, rule = smallest bytes among feasible
+    algorithms, output = chosen algorithm); name = a short name for the topic; memory_object, retrieval_score,
+    tool_chaining, training_objective and complexity_and_cost = "not applicable"; training_mode = prompting.
+  hypotheses = exactly 3 research questions (metric = the criterion used to answer it, baseline = the reference
+    approach, confirmed_if / refuted_if = what the computed evaluation or the sources would show).
+  evaluation_plan = the scenario grid, the perturbation of the timings and the profiles, as the code runs them;
+    ablations = []; model_size and compute_budget = "not applicable".
+  novelty_statement = what the decision model adds compared with the surveys and tools named in the sheets; if the
+    sheets do not show that no such model exists, say that the claim is limited to the reviewed sources.
+Avoid repetition: assign each argument to ONE entry and let the other entries refer to it in one sentence.

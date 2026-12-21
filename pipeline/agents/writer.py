@@ -3,11 +3,12 @@ import hashlib
 import json
 import re
 
-from pipeline import method, config, evidence, llm, prompts
+from pipeline import decision, method, config, evidence, llm, prompts
 from pipeline.agents.extractor import load_all
 from pipeline.rules import GLOBAL_RULES
 
-TYPES = ("position", "empirical", "thesis")
+TYPES = ("position", "empirical", "thesis", "decision")
+REVIEW_LIKE = ("thesis", "decision")
 CONTEXT_KEYS = ("paper_title", "research_gap", "novelty_statement", "framework_spec", "hypotheses",
                 "evaluation_plan", "themes", "comparison_table")
 
@@ -75,6 +76,22 @@ def _references(fise):
     return "\n".join(lines)
 
 
+def _run_decision(fise):
+    """Decision type: compute the scenario grid from the performance table in the PDFs, write out/results.json
+    (summary: every number of our own) and out/decision_grid.json (all cells), return the two code-written sections."""
+    out = decision.from_sources(fise, config.PAPERS_DIR)
+    if not out:
+        raise RuntimeError("type 'decision' needs a performance table (rows like 'ML-KEM-512 L1 0.253 0.070 0.084 800 768') "
+                           "in one of the PDFs in papers/; none was found")
+    res, perf = out
+    grid = res.pop("grid")
+    config.RESULTS_FILE.write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
+    (config.OUT_DIR / "decision_grid.json").write_text(json.dumps(grid, ensure_ascii=False), encoding="utf-8")
+    evidence.save({perf[0]: [perf[3]]})        # the source page is evidence: its numbers are traceable
+    print(f"[3] decision analysis: {res['grid_size']} grid cells, FIPS effect {res['fips_effect']} -> {config.RESULTS_FILE}")
+    return decision.sections(res, config.DOC_NOUN, first_table=3)
+
+
 def _drop_stale_sections(body_secs):
     """A new outline (analysis changed) must not reuse sections or the abstract written for the old one."""
     sig = hashlib.sha256("\n".join(f"{s['level']}|{s['title']}" for s in body_secs).encode()).hexdigest()[:16]
@@ -99,6 +116,7 @@ def run(topic, venue=None):
     status = config.STATUS_FILE.read_text(encoding="utf-8").strip() if config.STATUS_FILE.exists() else ""
 
     plan = config.PLAN_FILE.read_text(encoding="utf-8").strip() if config.PLAN_FILE.exists() else ""
+    dec = _run_decision(fise) if config.PAPER_TYPE == "decision" else None      # writes out/results.json before it is read
     results = config.RESULTS_FILE.read_text(encoding="utf-8").strip() if config.RESULTS_FILE.exists() else ""
     skip = ("abstract", "reference") + (() if results else ("results", "experimental results"))
     for s_ in outline:
@@ -113,8 +131,12 @@ def run(topic, venue=None):
     written, openings = [], []
     for i, sec in enumerate(body_secs, 1):
         f = config.SECTIONS_DIR / f"{i:02d}_{_slug(sec['title'])}.md"
-        if config.PAPER_TYPE == "thesis" and method.is_method_title(sec["title"]):
-            text = method.review_method(fise, plan, config.DOC_NOUN)          # code-written: describes what this project really did
+        title_l = sec["title"].lower().lstrip("0123456789. ")
+        if config.PAPER_TYPE in REVIEW_LIKE and method.is_method_title(sec["title"]):
+            text = method.review_method(fise, plan, config.DOC_NOUN, table=config.PAPER_TYPE == "thesis")   # code-written: what this project really did
+            f.write_text(text, encoding="utf-8")
+        elif dec and title_l in ("decision model", "evaluation"):
+            text = dec[0] if title_l == "decision model" else dec[1]           # code-written from out/results.json
             f.write_text(text, encoding="utf-8")
         elif f.exists():
             print(f"[3] skipping section {i} (already written)")
@@ -127,13 +149,15 @@ def run(topic, venue=None):
                 evidence.save(found)
             text = _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan, results,
                                   excerpts)
-            if config.PAPER_TYPE == "thesis" and sec["title"].lower().lstrip("0123456789. ").startswith("comparative") \
+            if config.PAPER_TYPE in REVIEW_LIKE and title_l.startswith("comparative") \
                     and "reported performance of the algorithms" not in text.lower():
                 perf = method.find_perf_table(fise, config.PAPERS_DIR)
                 if perf:                      # tables built by code from the source's own table
-                    text = method.replace_tables(text, method.comparison_tables(*perf[:3]))
-                    text = re.sub(r"\bTable 1\b", "Tables 2 and 3", text.split("### Reported performance")[0]) \
-                        + "### Reported performance" + text.split("### Reported performance", 1)[1]   # Table 1 = sources
+                    first = 2 if config.PAPER_TYPE == "thesis" else 1           # thesis: Table 1 = the list of sources
+                    text = method.replace_tables(text, method.comparison_tables(*perf[:3], first_table=first))
+                    if first == 2:
+                        text = re.sub(r"\bTable 1\b", "Tables 2 and 3", text.split("### Reported performance")[0]) \
+                            + "### Reported performance" + text.split("### Reported performance", 1)[1]
                     evidence.save({perf[0]: [perf[3]]})     # the source page is evidence: its numbers are traceable
             text = method.noun_fix(text, config.DOC_NOUN)
             f.write_text(text, encoding="utf-8")

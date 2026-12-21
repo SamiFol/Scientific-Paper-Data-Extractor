@@ -62,7 +62,7 @@ MAX_OUT_OTHER = int(os.getenv("MAX_OUT_OTHER", "12000"))    # output cap for non
 
 # --- Paper settings (overridden from the command line) ---
 DOC_NOUN = os.getenv("DOC_NOUN", "thesis")          # word for the work in the text: thesis | paper
-PAPER_TYPE = os.getenv("PAPER_TYPE", "position")     # position = no results of our own | empirical | thesis (literature review)
+PAPER_TYPE = os.getenv("PAPER_TYPE", "position")     # position = no results of our own | empirical | thesis (literature review) | decision (short review + computed decision model)
 FRAMEWORK_NAME = os.getenv("FRAMEWORK_NAME", "")     # empty = the analyst picks ONE name
 PAGE_LIMIT = os.getenv("PAGE_LIMIT", "")
 TEMPLATE = os.getenv("TEMPLATE", "")

@@ -105,12 +105,21 @@ OPTS = {"no_figures": False}
 LIST_RE = re.compile(r"^(\s*)([-*+]|\d+[.)])\s+(.*)$")
 
 
-def _table(rows, cmap):
+def _table(rows, cmap, caption=None):
     cells = [[c.strip() for c in r.strip().strip("|").split("|")] for r in rows]
     header, body = cells[0], cells[2:]
     n = max(len(r) for r in [header] + body)
     pad = lambda r: r + [""] * (n - len(r))
     row = lambda r: " & ".join(inline(c, cmap) for c in pad(r)) + r" \\"
+    if OPTS.get("twocol"):                           # IEEE two-column: shrink only when too wide; wide tables span both columns
+        env, width = ("table*", r"\textwidth") if n >= 5 else ("table", r"\columnwidth")
+        out = [rf"\begin{{{env}}}[!t]", r"\centering\footnotesize\setlength{\tabcolsep}{3pt}"]
+        if caption:                                  # the caption stays in the float, with its table; its number is the author's
+            out.append(r"{\footnotesize " + inline(caption, cmap) + r"\par}\vspace{2pt}")
+        out += [rf"\resizebox{{\ifdim\width>{width}{width}\else\width\fi}}{{!}}{{%"]
+        out += [r"\begin{tabular}{" + "l" * n + "}", r"\toprule", row(header), r"\midrule"]
+        out += [row(r) for r in body]
+        return out + [r"\bottomrule", r"\end{tabular}}", rf"\end{{{env}}}", ""]
     scale = not OPTS.get("template")                 # \resizebox breaks venue font sizes
     out = [r"\begin{table}[htbp]", r"\centering\small"] + ([r"\resizebox{\linewidth}{!}{%"] if scale else [])
     out += [r"\begin{tabular}{" + "l" * n + "}", r"\toprule", row(header), r"\midrule"]
@@ -120,15 +129,22 @@ def _table(rows, cmap):
 
 
 def blocks(lines, cmap):
-    out, para, i, n = [], [], 0, len(lines)
+    out, para, i, n, cap = [], [], 0, len(lines), [None]
 
     def flush():
         if para:
-            out.extend([inline(" ".join(para), cmap), ""])
+            text = " ".join(para)
+            if OPTS.get("twocol") and re.match(r"^Table \d+:", text):
+                cap[0] = text                             # held: goes into the float of the table that follows
+            else:
+                out.extend([inline(text, cmap), ""])
             para.clear()
 
     while i < n:
         s = lines[i].strip()
+        if cap[0] and s and not (s.startswith("|") and i + 1 < n and re.match(r"^\s*\|?[\s:|-]+\|[\s:|-]*$", lines[i + 1])):
+            out.extend([inline(cap[0], cmap), ""])        # a caption without a table after it stays a paragraph
+            cap[0] = None
         if s.startswith("```"):                                   # bloc de cod / figura TikZ
             flush()
             lang = s[3:].strip().lower()
@@ -148,12 +164,16 @@ def blocks(lines, cmap):
             cmd = {1: "section", 2: "section", 3: "subsection", 4: "subsubsection"}.get(level, "paragraph")
             out.extend([f"\\{cmd}{{{inline(title, cmap)}}}", ""])
         elif s.startswith("|") and i + 1 < n and re.match(r"^\s*\|?[\s:|-]+\|[\s:|-]*$", lines[i + 1]):
+            if OPTS.get("twocol") and para and re.match(r"^Table \d+:", " ".join(para)):
+                cap[0] = " ".join(para)
+                para.clear()
             flush()                                               # tabel
             rows = []
             while i < n and lines[i].strip().startswith("|"):
                 rows.append(lines[i])
                 i += 1
-            out.extend(_table(rows, cmap))
+            out.extend(_table(rows, cmap, cap[0]))
+            cap[0] = None
             continue
         elif s.startswith("$$"):                                  # formula display (si pe mai multe linii)
             flush()
@@ -199,6 +219,8 @@ def blocks(lines, cmap):
             para.append(s)
         i += 1
     flush()
+    if cap[0]:
+        out.extend([inline(cap[0], cmap), ""])
     return out
 
 
@@ -310,6 +332,7 @@ def md_to_latex(md, author=None, twocolumn=False, no_figures=False, strict=True,
                 anonymous=False, bib_file=None):
     OPTS["no_figures"] = no_figures
     OPTS["template"] = bool(template)
+    OPTS["twocol"] = bool(twocolumn or (template and "conference" in str(template.get("options", ""))))
     title, pre, secs = split_sections(md)
     meta = "\n".join(pre)
     m = re.search(r"\*\*Author:?\*\*:?\s*(.+)", meta)

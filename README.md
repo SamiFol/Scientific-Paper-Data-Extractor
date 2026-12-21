@@ -60,3 +60,16 @@ Without those lines Claude is only a last-resort fallback after the free models.
 - [ ] Verify every entry in `refs.bib` (key, venue, year); fix author names.
 - [ ] Figures: open the PDF and check TikZ diagrams.
 - [ ] Check ethics/compute/reproducibility statements the venue requires; write the acknowledgments yourself.
+
+
+### Conference paper with an own contribution (`--type decision`)
+
+    python main.py --type decision --pages 6 --anonymous "Quantum-resistant algorithms" "CIIT 2027"
+
+Short IEEE two-column paper (CIIT 2027: up to 6 pages, IEEE template; SACI 2027: check its call for papers PDF for the limit).
+Besides the compact review it contains a decision model computed by `pipeline/decision.py`: a constraint-first selection of
+post-quantum algorithms (security level, byte budget, time budget, optional FIPS requirement) evaluated on a scenario grid
+from the performance table found in the PDFs, with a seeded perturbation of the timings because the hardware is not stated.
+`out/results.json` holds every number of the paper's own; the sections "Decision Model" and "Evaluation" and their tables are
+written by code, not by the model. The figures are the source's reported values: nothing is measured by the authors.
+The IEEE template folder is `templates/ieee` (class IEEEtran; Overleaf has it built in, upload `out/paper.tex` and `out/refs.bib`).

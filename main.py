@@ -3,6 +3,7 @@
   python main.py --step index|extract|audit|peer|submit|analyze|literature|write|review|fix|lint|gate|latex|pdf "Topic" "Venue"
   python main.py --type position --name RCTA --pages 8 "Topic" "Venue"
   python main.py --type thesis --rag --pages 40 "Topic" "University"   # literature-review thesis, RAG evidence
+  python main.py --type decision --pages 6 --anonymous "Topic" "Conference"   # IEEE short paper: review + decision model
   python main.py --draft old.md "Topic" "Venue"            # audit + rewrite an existing draft
   python main.py --force ...                               # export despite gate blockers (loudly)
 Optional files in the project folder:
@@ -22,8 +23,9 @@ def build_parser():
     p.add_argument("topic", nargs="?", default="Paper topic")
     p.add_argument("venue", nargs="?", default="Target venue")
     p.add_argument("--step", choices=[*LLM_STEPS, "index", "literature", "lint", "gate", "latex", "pdf", "submit", "all"], default="all")
-    p.add_argument("--type", choices=["position", "empirical", "thesis"],
-                   help="position = no results of our own; thesis = long literature review (chapters)")
+    p.add_argument("--type", choices=["position", "empirical", "thesis", "decision"],
+                   help="position = no results of our own; thesis = long literature review (chapters); "
+                        "decision = short conference paper: review + computed decision model (needs a performance table in the PDFs)")
     p.add_argument("--name", help="the ONE name of the proposed framework")
     p.add_argument("--pages", type=int, help="page limit (target length ~550 words/page)")
     p.add_argument("--words", type=int, help="target body length in words")
@@ -50,6 +52,10 @@ def build_parser():
 def apply_args(a):
     if a.type:
         config.PAPER_TYPE = a.type
+    if config.PAPER_TYPE == "decision":
+        config.DOC_NOUN = "paper"
+        if not a.template_dir and (config.ROOT / "templates" / "ieee").is_dir():
+            a.template_dir = str(config.ROOT / "templates" / "ieee")      # IEEE conference class (CIIT, SACI)
     if a.name:
         config.FRAMEWORK_NAME = a.name
     if a.template:

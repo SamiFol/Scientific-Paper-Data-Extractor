@@ -25,8 +25,9 @@ analyst_input.md           what the analyst receives (topic, plan, status, sheet
 analyst_outline_position.md   required outline for a position paper (no results section)
 analyst_outline_empirical.md  required outline for an empirical paper
 analyst_outline_thesis.md  required outline for a literature-review thesis (chapters, no own results)
+analyst_outline_decision.md  required outline for the short IEEE paper: review + decision model (code-written sections)
 writer.md                  step 3: writing style and rules
-writer_type_position.md / writer_type_empirical.md / writer_type_thesis.md   extra rules by paper type
+writer_type_position.md / writer_type_empirical.md / writer_type_thesis.md / writer_type_decision.md   extra rules by paper type
 writer_section.md          what the writer receives for each section (sheets + RAG passages when --rag)
 writer_extra_figure1.md / writer_extra_table1.md / writer_extra_algorithm.md   added when the outline asks for them
 writer_expand.md           used when a section comes out too short

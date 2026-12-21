@@ -169,7 +169,8 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
     for sent in units(prose):
         hedged = bool(HEDGE.search(sent))
         ours = paper_type in ("position", "thesis") and any(re.search(p, sent, re.I) for p in OUR_CLAIMS)
-        generic = any(re.search(p, sent, re.I) for p in GENERIC_CLAIMS) and not CITE_RE.search(sent)
+        pats = GENERIC_CLAIMS if paper_type != "decision" else [p for p in GENERIC_CLAIMS if "empirically" in p or "consistently" in p or "parity" in p]
+        generic = any(re.search(p, sent, re.I) for p in pats) and not CITE_RE.search(sent)
         if (ours or generic) and not hedged:
             r[OWN_CLAIMS].append(sent.strip()[:160])
 

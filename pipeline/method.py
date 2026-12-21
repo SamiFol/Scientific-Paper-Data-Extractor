@@ -19,7 +19,7 @@ def noun_fix(text, noun):
     return re.sub(r"\b(T|t)his thesis\b", lambda m: f"{m.group(1)}his {noun}", re.sub(r"\b(T|t)he thesis\b", lambda m: f"{m.group(1)}he {noun}", text))
 
 
-def review_method(fise, plan="", noun="thesis"):
+def review_method(fise, plan="", noun="thesis", table=True):
     n = len(fise)
     sel = next((ln.split(":", 1)[1].strip() for ln in plan.splitlines() if ln.lower().startswith("selection:")), "")
     rows = ["| Source | Title | Year | Venue |", "|---|---|---|---|"]
@@ -33,9 +33,9 @@ def review_method(fise, plan="", noun="thesis"):
         "review: no database search, screening or snowballing was carried out for this " + noun + ", and no claim is made "
         "that the set covers the field. " + (f"Selection: {sel}. " if sel else
         "The sources were chosen by the author; the selection criteria were not recorded. ") +
-        "Table 1 lists the sources.", "",
-        f"Table 1: Sources reviewed in this {noun} (all entries come from the source files themselves).", "",
-        *rows, "",
+        ("Table 1 lists the sources." if table else "The sources are listed in the references."), "",
+        *([f"Table 1: Sources reviewed in this {noun} (all entries come from the source files themselves).", "", *rows, ""]
+          if table else []),
         "Each source was processed in the same way. Its text was extracted from the PDF into a structured sheet "
         "(problem, method, reported results, limitations, definitions). While a section was written, passages "
         "relevant to it were retrieved from the PDF text by semantic search and given to the writing step together "

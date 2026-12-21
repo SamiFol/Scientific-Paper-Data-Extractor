@@ -11,7 +11,9 @@ from pipeline.common import CITE_RE, cite_parts
 from pipeline.rules import GLOBAL_RULES
 
 
-KIND = {"thesis": "structured review of a fixed set of sources (no experiments, no new method)",
+KIND = {"decision": "short conference paper: a review of a fixed set of sources plus a decision model with a computed "
+                    "scenario-grid evaluation on figures reported by one source (no measurements of its own)",
+        "thesis": "structured review of a fixed set of sources (no experiments, no new method)",
         "position": "position paper (no results of its own)", "empirical": "empirical paper with real results"}
 HUMAN_ONLY = ("needs_new_source", "needs_new_work")
 

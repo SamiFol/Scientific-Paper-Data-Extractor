@@ -20,13 +20,28 @@ def ensure_conclusion(data):
     return data
 
 
+def ensure_decision(data):
+    """Decision type: the outline must contain the two sections the code writes (Decision Model, Evaluation),
+    before the discussion/conclusion; add them when the model left them out."""
+    out = data.get("outline") or []
+    have = {re.sub(r"^[\d.\s]+", "", s.get("title", "")).strip().lower() for s in out}
+    at = next((i for i, s in enumerate(out) if re.search(r"discussion|limitation|conclusion", s.get("title", ""), re.I)), len(out))
+    for title in ("Decision Model", "Evaluation"):
+        if title.lower() not in have and out:
+            out.insert(at, {"id": max((s.get("id") or 0) for s in out) + 1, "title": title, "level": 2,
+                            "goal": "Written by the code from out/results.json.", "key_points": [], "papers": [],
+                            "target_words": 0})
+            at += 1
+    return data
+
+
 def _read(path):
     return Path(path).read_text(encoding="utf-8").strip() if path and Path(path).exists() else ""
 
 
 def _system(paper_type):
-    if paper_type == "thesis":
-        spec = prompts.load("analyst_outline_thesis")
+    if paper_type in ("thesis", "decision"):
+        spec = prompts.load(f"analyst_outline_{paper_type}")
     else:
         spec = prompts.load("analyst_outline_position" if paper_type == "position" else "analyst_outline_empirical")
     return prompts.load("analyst", global_rules=GLOBAL_RULES, outline_spec=spec)
@@ -56,6 +71,8 @@ def run(topic):
                    max_tokens=config.MAX_OUT_ANALYZE)
     data = json.loads(raw)
     ensure_conclusion(data)
+    if config.PAPER_TYPE == "decision":
+        ensure_decision(data)
     config.ANALYSIS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     total = sum(s.get("target_words", 0) for s in data.get("outline", []))
     bad = [v for v in data.get("number_verification", []) if v.get("status") != "correct"]
