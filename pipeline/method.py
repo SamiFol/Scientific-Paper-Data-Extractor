@@ -186,3 +186,18 @@ def replace_tables(text, block):
         keep.append(ln)
     body = re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).rstrip()
     return body + "\n\n" + block.rstrip() + "\n"
+
+
+ROADMAP_RE = re.compile(r"(?i)\b(remainder of (this|the) (paper|article)|(paper|article) is (structured|organi[sz]ed)|rest of (this|the) paper)")
+
+
+def add_roadmap(text, titles):
+    """Decision paper: the Introduction ends with a roadmap built from the real section list. Any roadmap the model wrote
+    (which tends to omit sections) is removed first; no section numbers are used (the lint forbids them in prose)."""
+    paras = [q for q in text.rstrip().split("\n\n") if not ROADMAP_RE.search(q)]
+    names = [t for t in titles if t.lower() not in ("introduction", "abstract")]
+    if not names:
+        return "\n\n".join(paras)
+    body = ", ".join(names[:-1]) + (", and " if len(names) > 1 else "") + names[-1]
+    paras.append(f"The remainder of this paper contains the following sections: {body}.")
+    return "\n\n".join(paras)

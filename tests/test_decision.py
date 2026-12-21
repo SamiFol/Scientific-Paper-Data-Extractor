@@ -207,3 +207,27 @@ def test_peer_issues_on_code_sections_go_to_the_human(tmp_path, monkeypatch):
                                    {"section": "Introduction", "severity": "minor", "problem": "q", "fix": "cut", "instruction": "j"}],
                                   [a, b])
     assert list(todo) == [b] and len(human) == 1 and "written by the code" in human[0]
+
+
+def test_extra_dataset_csv_and_cross_dataset_agreement(tmp_path):
+    (tmp_path / "perf_data").mkdir()
+    base = experiment(draws=20)
+    algs = decision.algorithms(method.parse_perf_rows(FIX.read_text()), {"203", "204", "205"})
+    head = ",".join(decision.CSV_COLS)
+    lines = [head] + [f"[X, 2025],7,{a['name']},{a['level']},{a['keygen_ms']},{a['op1_ms']},{a['op2_ms']},{a['pk_bytes']},{a['size_bytes']}" for a in algs]
+    (tmp_path / "perf_data" / "x.csv").write_text("\n".join(l.replace("[X, 2025]", '"[X, 2025]"') for l in lines) + "\n", encoding="utf-8")
+    fise = [{"cite_key": "[X, 2025]", "title": "t", "year": 2025}]
+    extra = decision.load_extra(fise, tmp_path)
+    assert len(extra) == 1 and len(extra[0]["algs"]) == 14
+    cmp_ = decision.compare_datasets(algs, extra, set())[0]
+    assert cmp_["same_choice"] == cmp_["cells_both_feasible"] == 174 and cmp_["feasible_only_extra"] == 0     # identical table: full agreement
+    base["cross_dataset"] = [cmp_]
+    base.pop("grid")
+    _, ev = decision.sections(base, "paper", first_table=3)
+    assert "Robustness across performance tables" in ev and "Table 6" in ev
+    base["cross_dataset"] = []
+    assert "Scope of the evidence" in decision.sections(base, "paper", first_table=3)[1]
+    bad = [{"cite_key": "[Nope, 1999]"}]
+    import pytest
+    with pytest.raises(ValueError):
+        decision.load_extra(bad, tmp_path)

@@ -23,6 +23,13 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
   strategies: they are different results. Quote the stability values of the profiles from RESULTS, including the lowest one.
 - FALCON and HQC are excluded ONLY by the FIPS requirement (no FIPS among the reviewed sources covers them). Never write
   that they are infeasible without that requirement. Hash-based schemes are not selected because of their size and time.
+- Do not write a roadmap paragraph ("the remainder of this paper..."): the code adds it.
+- FALCON and HQC are NOT standardized by the FIPS documents reviewed: never call the candidate set "standardized algorithms";
+  say "the parameter sets evaluated here". Never write that lattice schemes "dominate" (dominance is a term of the model);
+  say how many grid cells they are selected in. Say that the four strategies agree "on this table, because of dominance",
+  never "highly consistent" and never that they are equivalent in general. Say that the FIPS requirement changes the choice
+  "in these profiles", not that it "significantly alters" availability.
+- Key generation time is NOT a constraint or a selection criterion of the model; mention it only as reported and compared.
 - Memory is not a constraint of the model: never write "memory budgets" or "memory constraints" as something the model uses.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it
   does not say an algorithm is "best" in general.

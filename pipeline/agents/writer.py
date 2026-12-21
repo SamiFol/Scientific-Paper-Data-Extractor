@@ -166,6 +166,9 @@ def run(topic, venue=None):
                     evidence.save({perf[0]: [perf[3]]})     # the source page is evidence: its numbers are traceable
             text = method.noun_fix(text, config.DOC_NOUN)
             f.write_text(text, encoding="utf-8")
+        if config.PAPER_TYPE == "decision" and title_l == "introduction":
+            text = method.add_roadmap(text, [x["title"] for x in body_secs])      # the model's own roadmap omits sections
+            f.write_text(text, encoding="utf-8")
         written.append(text)
         openings.append(_first_sentence(text))
 
