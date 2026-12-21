@@ -72,7 +72,7 @@ def _references(fise):
     lines = []
     for f in sorted(fise, key=lambda x: x["cite_key"]):
         authors = ", ".join(a if isinstance(a, str) else a.get("name", "") for a in (f.get("authors") or []))
-        lines.append(f"- {f['cite_key']} {authors} ({f.get('year')}). {f.get('title')}. {f.get('venue') or ''}")
+        lines.append(f"- {f['cite_key']} {authors} ({f.get('year')}). {f.get('title')}. {'' if (f.get('venue') or 'N/A') == 'N/A' else f.get('venue')}")
     return "\n".join(lines)
 
 
@@ -115,7 +115,7 @@ def run(topic, venue=None):
     for i, sec in enumerate(body_secs, 1):
         f = config.SECTIONS_DIR / f"{i:02d}_{_slug(sec['title'])}.md"
         if config.PAPER_TYPE == "thesis" and method.is_method_title(sec["title"]):
-            text = method.review_method(fise, plan)          # code-written: describes what this project really did
+            text = method.review_method(fise, plan, config.DOC_NOUN)          # code-written: describes what this project really did
             f.write_text(text, encoding="utf-8")
         elif f.exists():
             print(f"[3] skipping section {i} (already written)")
@@ -133,7 +133,10 @@ def run(topic, venue=None):
                 perf = method.find_perf_table(fise, config.PAPERS_DIR)
                 if perf:                      # tables built by code from the source's own table
                     text = method.replace_tables(text, method.comparison_tables(*perf[:3]))
+                    text = re.sub(r"\bTable 1\b", "Tables 2 and 3", text.split("### Reported performance")[0]) \
+                        + "### Reported performance" + text.split("### Reported performance", 1)[1]   # Table 1 = sources
                     evidence.save({perf[0]: [perf[3]]})     # the source page is evidence: its numbers are traceable
+            text = method.noun_fix(text, config.DOC_NOUN)
             f.write_text(text, encoding="utf-8")
         written.append(text)
         openings.append(_first_sentence(text))
@@ -146,6 +149,7 @@ def run(topic, venue=None):
         print("[3] writing the abstract")
         abstract = llm.call(config.MODEL_SMART, prompts.load("writer_abstract", title=title,
                             paper_type=config.PAPER_TYPE, body=body), _system(), max_tokens=2000)
+        abstract = method.noun_fix(abstract, config.DOC_NOUN)
         abs_file.write_text(abstract, encoding="utf-8")
 
     draft = f"# {title}\n\n{abstract}\n\n{body}\n\n## References\n\n{_references(fise)}\n"

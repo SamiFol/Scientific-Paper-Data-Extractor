@@ -123,6 +123,7 @@ def table_checks(prose, source_texts, window=160, lookup=None):
 
 
 TERM_WATCH = [
+    (r"\b(hypothesis|hypotheses) H\d\b|\bH[1-3]\b(?=[ ,.)])", "a hypothesis label is used but no hypothesis is stated; state it or drop it"),
     (r"\bML-WE\b", "write MLWE"),
     (r"\bEnc/Sign\b", "name the operation: encapsulation (KEM) or signing (signature)"),
     (r"(?i)\b(this (thesis|paper|review|study)|we|our)\b[^.]{0,60}\bsystematic (literature )?review\b", "no systematic search was run"),

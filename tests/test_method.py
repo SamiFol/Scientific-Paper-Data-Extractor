@@ -56,3 +56,17 @@ def test_find_perf_table_returns_page_text(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "pypdf", mod)
     key, n, rows, text = method.find_perf_table([{"cite_key": "[C, 2025]", "source_file": "s.pdf"}], tmp_path)
     assert (key, n, len(rows)) == ("[C, 2025]", 1, 7) and "ML-KEM-512" in text
+
+
+def test_noun_fix_and_review_method_noun():
+    assert method.noun_fix("This thesis shows. The thesis ends; this thesis.", "paper") == "This paper shows. The paper ends; this paper."
+    assert method.noun_fix("This thesis.", "thesis") == "This thesis."
+    assert "This paper is a structured critical review" in method.review_method(FISE, noun="paper")
+    t = method.comparison_tables("[C, 2025]", 15, method.parse_perf_rows(SAMPLE))
+    assert "((" not in t.split("Table 3:")[0] and "[C, 2025, p. 15]" in t
+
+
+def test_dangling_hypothesis_is_flagged():
+    from pipeline.lint import term_watch
+    assert term_watch("These attacks confirm hypothesis H2, as shown.")
+    assert term_watch("The model is H(x) over the field.") == []

@@ -12,7 +12,14 @@ def _cell(v):
     return " ".join(str(v or "").replace("|", "/").split())
 
 
-def review_method(fise, plan=""):
+def noun_fix(text, noun):
+    """The model writes 'this thesis'; for a conference say 'this paper' (DOC_NOUN=paper)."""
+    if noun == "thesis":
+        return text
+    return re.sub(r"\b(T|t)his thesis\b", lambda m: f"{m.group(1)}his {noun}", re.sub(r"\b(T|t)he thesis\b", lambda m: f"{m.group(1)}he {noun}", text))
+
+
+def review_method(fise, plan="", noun="thesis"):
     n = len(fise)
     sel = next((ln.split(":", 1)[1].strip() for ln in plan.splitlines() if ln.lower().startswith("selection:")), "")
     rows = ["| Source | Title | Year | Venue |", "|---|---|---|---|"]
@@ -22,12 +29,12 @@ def review_method(fise, plan=""):
                     f"{'not stated' if venue in ('', 'N/A') else venue} |")
     return "\n".join([
         "## Review Method", "",
-        f"This thesis is a structured critical review of a fixed set of {n} sources. It is not a systematic literature "
-        "review: no database search, screening or snowballing was carried out for this thesis, and no claim is made "
+        f"This {noun} is a structured critical review of a fixed set of {n} sources. It is not a systematic literature "
+        "review: no database search, screening or snowballing was carried out for this " + noun + ", and no claim is made "
         "that the set covers the field. " + (f"Selection: {sel}. " if sel else
         "The sources were chosen by the author; the selection criteria were not recorded. ") +
         "Table 1 lists the sources.", "",
-        "Table 1: Sources reviewed in this thesis (all entries come from the source files themselves).", "",
+        f"Table 1: Sources reviewed in this {noun} (all entries come from the source files themselves).", "",
         *rows, "",
         "Each source was processed in the same way. Its text was extracted from the PDF into a structured sheet "
         "(problem, method, reported results, limitations, definitions). While a section was written, passages "
@@ -40,7 +47,7 @@ def review_method(fise, plan=""):
         "omissions are likely; the extraction and the retrieval are automatic and can miss or misread a passage; "
         "values from different sources are compared only when the source states the same unit, operation and setting; "
         "and the review is not replicated by a second reader. Where a source reports its own review method or its own "
-        "counts, this thesis cites them as that source's findings, not as its own procedure.",
+        "counts, this " + noun + " cites them as that source's findings, not as its own procedure.",
     ]) + "\n"
 
 
@@ -87,16 +94,16 @@ def comparison_tables(key, page, rows, first_table=2):
     src = f"{key[:-1]}, p. {page}]" if key.endswith("]") else key
     out = ["### Reported performance of the algorithms", "",
            f"The two tables below reproduce, without change, the figures in the performance table of {key} (PDF page {page}). "
-           "They are that source's reported values, not measurements of this thesis. Key-encapsulation mechanisms are "
+           "They are that source's reported values, not measurements of the author. Key-encapsulation mechanisms are "
            "compared only with each other, and signature schemes only with each other, because their operations and "
            "output sizes differ. Criteria: NIST security level (L1, L3, L5), time in milliseconds for key generation and "
            "for the two further operations of each primitive type, public-key size and ciphertext or signature size in "
            "bytes. The source's table does not state the hardware or implementation in the rows reproduced here, so "
            "times are comparable within a table only as that source's own figures.", ""]
     for n, (title, ops, last, data) in enumerate(
-            ((f"Reported performance of key-encapsulation mechanisms ({src})", ("Encapsulation (ms)", "Decapsulation (ms)"),
+            ((f"Reported performance of key-encapsulation mechanisms {src}", ("Encapsulation (ms)", "Decapsulation (ms)"),
               "Ciphertext (bytes)", kem),
-             (f"Reported performance of signature schemes ({src})", ("Signing (ms)", "Verification (ms)"),
+             (f"Reported performance of signature schemes {src}", ("Signing (ms)", "Verification (ms)"),
               "Signature (bytes)", sig)), first_table):
         if not data:
             continue
