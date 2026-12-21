@@ -62,15 +62,44 @@ def parse_perf_rows(page_text):
     return [m.groups() for m in ROW_RE.finditer(" ".join(page_text.split()))]
 
 
-def find_perf_table(fise, papers_dir):
-    """Search the sheets' PDFs for a page with >= 6 such rows -> (cite_key, pdf_page_number, rows, page_text) or None."""
+_PERF_MEMO = {}
+LIKELY = re.compile(r"survey|compar|perform|benchmark|overview|review", re.I)
+
+
+def _sig(pdf):
+    st = pdf.stat()
+    return {"pdf": pdf.name, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+
+
+def find_perf_table(fise, papers_dir, cache_file=None):
+    """Search the sheets' PDFs for a page with >= 6 such rows -> (cite_key, pdf_page_number, rows, page_text) or None.
+    Scanning every page of every PDF takes a minute, so the hit is remembered in memory and in out/perf_table.json
+    (valid while the PDF's name, size and mtime are unchanged), and the PDFs whose title looks like a survey or a
+    performance comparison are scanned first."""
     from pathlib import Path
+    import json
+    from pipeline import config
+    papers_dir = Path(papers_dir)
+    cache_file = Path(cache_file) if cache_file else Path(config.OUT_DIR) / "perf_table.json"
+    memo_key = (str(papers_dir.resolve()), len(fise))
+    if memo_key in _PERF_MEMO:
+        return _PERF_MEMO[memo_key]
+    try:
+        c = json.loads(cache_file.read_text(encoding="utf-8"))
+        pdf = papers_dir / c["sig"]["pdf"]
+        if pdf.is_file() and _sig(pdf) == c["sig"] and any(f.get("cite_key") == c["cite_key"] for f in fise):
+            hit = (c["cite_key"], c["page"], [tuple(r) for r in c["rows"]], c["text"])
+            _PERF_MEMO[memo_key] = hit
+            return hit
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     try:
         from pypdf import PdfReader
     except ImportError:
         return None
-    for f in fise:
-        pdf = Path(papers_dir) / str(f.get("source_file") or "")
+    order = sorted(fise, key=lambda f: not LIKELY.search(f"{f.get('title') or ''} {f.get('source_file') or ''}"))
+    for f in order:
+        pdf = papers_dir / str(f.get("source_file") or "")
         if not pdf.is_file():
             continue
         try:
@@ -84,7 +113,15 @@ def find_perf_table(fise, papers_dir):
             except Exception:
                 continue
             if len(rows) >= 6:
-                return f["cite_key"], n, rows, text
+                hit = (f["cite_key"], n, rows, text)
+                _PERF_MEMO[memo_key] = hit
+                try:
+                    cache_file.parent.mkdir(parents=True, exist_ok=True)
+                    cache_file.write_text(json.dumps({"cite_key": f["cite_key"], "page": n, "rows": rows, "text": text,
+                                                      "sig": _sig(pdf)}, ensure_ascii=False), encoding="utf-8")
+                except OSError:
+                    pass
+                return hit
     return None
 
 

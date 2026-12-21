@@ -47,3 +47,9 @@ build/
 dist/
 *.egg-info/
 *.egg
+
+# Local leftovers
+chunks.txt
+_backup_*/
+*-pycharm-support-libs/
+papers_old/

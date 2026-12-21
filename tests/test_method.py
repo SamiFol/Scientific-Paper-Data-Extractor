@@ -54,8 +54,44 @@ def test_find_perf_table_returns_page_text(tmp_path, monkeypatch):
     page = types.SimpleNamespace(extract_text=lambda: SAMPLE)
     mod = types.ModuleType("pypdf"); mod.PdfReader = lambda p: types.SimpleNamespace(pages=[page])
     monkeypatch.setitem(sys.modules, "pypdf", mod)
-    key, n, rows, text = method.find_perf_table([{"cite_key": "[C, 2025]", "source_file": "s.pdf"}], tmp_path)
+    method._PERF_MEMO.clear()
+    fise = [{"cite_key": "[C, 2025]", "source_file": "s.pdf"}]
+    key, n, rows, text = method.find_perf_table(fise, tmp_path, cache_file=tmp_path / "perf.json")
     assert (key, n, len(rows)) == ("[C, 2025]", 1, 7) and "ML-KEM-512" in text
+
+
+def test_perf_table_hit_is_cached_on_disk_and_invalidated_when_the_pdf_changes(tmp_path, monkeypatch):
+    import sys, types
+    pdf = tmp_path / "s.pdf"; pdf.write_bytes(b"%PDF")
+    calls = []
+    page = types.SimpleNamespace(extract_text=lambda: SAMPLE)
+    mod = types.ModuleType("pypdf"); mod.PdfReader = lambda p: calls.append(p) or types.SimpleNamespace(pages=[page])
+    monkeypatch.setitem(sys.modules, "pypdf", mod)
+    fise = [{"cite_key": "[C, 2025]", "source_file": "s.pdf"}]
+    cache = tmp_path / "perf.json"
+    method._PERF_MEMO.clear()
+    first = method.find_perf_table(fise, tmp_path, cache_file=cache)
+    method._PERF_MEMO.clear()                                   # a new process: only the file remains
+    assert method.find_perf_table(fise, tmp_path, cache_file=cache) == first and len(calls) == 1
+    pdf.write_bytes(b"%PDF changed")                            # the PDF changed: scan again
+    method._PERF_MEMO.clear()
+    method.find_perf_table(fise, tmp_path, cache_file=cache)
+    assert len(calls) == 2
+
+
+def test_likely_survey_pdfs_are_scanned_first(tmp_path, monkeypatch):
+    import sys, types
+    for n in ("a.pdf", "b.pdf"):
+        (tmp_path / n).write_bytes(b"%PDF")
+    seen = []
+    page = types.SimpleNamespace(extract_text=lambda: SAMPLE)
+    mod = types.ModuleType("pypdf"); mod.PdfReader = lambda p: seen.append(p) or types.SimpleNamespace(pages=[page])
+    monkeypatch.setitem(sys.modules, "pypdf", mod)
+    method._PERF_MEMO.clear()
+    method.find_perf_table([{"cite_key": "[A]", "title": "A lattice scheme", "source_file": "a.pdf"},
+                            {"cite_key": "[B]", "title": "A comprehensive survey", "source_file": "b.pdf"}],
+                           tmp_path, cache_file=tmp_path / "p.json")
+    assert seen[0].endswith("b.pdf")
 
 
 def test_noun_fix_and_review_method_noun():

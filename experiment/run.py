@@ -140,7 +140,7 @@ def main(argv=None):
     for seed in a.seeds:
         for c in a.conditions:
             run_condition(qs, c, seed, call, a.out, split, a.model, prices)
-    print(f"[run] done. Next: python -m experiment.analyze")
+    print("[run] done. Next: python -m experiment.analyze")
     return 0
 
 

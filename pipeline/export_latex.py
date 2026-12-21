@@ -15,7 +15,7 @@ import shutil
 from pathlib import Path
 
 from pipeline import config
-from pipeline.common import CITE_RE, norm, split_locator, strip_code
+from pipeline.common import CITE_RE, split_locator, strip_code
 
 class LatexExportError(RuntimeError):
     """Leftover placeholders or unresolved citations."""

@@ -52,7 +52,6 @@ def test_fields_block_renders_to_json_skeleton():
 
 
 def test_prompt_files_are_text_not_json_and_keep_the_keys_the_code_reads(tmp_path):
-    import re
     from pathlib import Path
     root = Path(__file__).resolve().parent.parent / "prompts"
     for name in ("extractor", "analyst", "reviewer"):
