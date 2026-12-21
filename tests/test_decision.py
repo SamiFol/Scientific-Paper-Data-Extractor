@@ -219,7 +219,7 @@ def test_extra_dataset_csv_and_cross_dataset_agreement(tmp_path):
     fise = [{"cite_key": "[X, 2025]", "title": "t", "year": 2025}]
     extra = decision.load_extra(fise, tmp_path)
     assert len(extra) == 1 and len(extra[0]["algs"]) == 14
-    cmp_ = decision.compare_datasets(algs, extra, set())[0]
+    cmp_ = decision.compare_datasets(algs, extra, {"203", "204", "205"})[0]
     assert cmp_["same_choice"] == cmp_["cells_both_feasible"] == 174 and cmp_["feasible_only_extra"] == 0     # identical table: full agreement
     base["cross_dataset"] = [cmp_]
     base.pop("grid")
@@ -227,6 +227,11 @@ def test_extra_dataset_csv_and_cross_dataset_agreement(tmp_path):
     assert "Robustness across performance tables" in ev and "Table 6" in ev
     base["cross_dataset"] = []
     assert "Scope of the evidence" in decision.sections(base, "paper", first_table=3)[1]
+    (tmp_path / "perf_data" / "x.csv").write_text((tmp_path / "perf_data" / "x.csv").read_text().replace('"[X, 2025]"', "file:xsrc"), encoding="utf-8")
+    fise2 = [{"cite_key": "[Z, 2026]", "title": "t", "year": 2026, "source_file": "xsrc_paper.pdf"}]
+    assert decision.load_extra(fise2, tmp_path)[0]["cite_key"] == "[Z, 2026]"        # resolved through the PDF name
+    with __import__("pytest").raises(ValueError):
+        decision.load_extra([{"cite_key": "[Z, 2026]", "source_file": "other.pdf"}], tmp_path)
     bad = [{"cite_key": "[Nope, 1999]"}]
     import pytest
     with pytest.raises(ValueError):

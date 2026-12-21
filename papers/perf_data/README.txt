@@ -1,23 +1,23 @@
-Second (and third) performance tables for --type decision
-=========================================================
-The paper's evaluation is only as broad as its data. By default it uses ONE table found in the PDFs. To show whether the
-choices hold with other measurements, add one CSV per further source here, e.g. papers/perf_data/liboqs_2026.csv.
+Further performance tables for --type decision
+===============================================
+By default the evaluation uses ONE table found in the PDFs. Every CSV here adds an independent table; the Evaluation then
+gets a section "Robustness across performance tables" (share of grid cells with the same choice as the main table).
 
-Header (exactly):
-cite_key,page,name,level,keygen_ms,op1_ms,op2_ms,pk_bytes,size_bytes
+Header (exactly): cite_key,page,name,level,keygen_ms,op1_ms,op2_ms,pk_bytes,size_bytes
+- cite_key: a cite key from the sheets, OR  file:<part of the PDF's file name>  (resolved after extraction, so the
+  sheet's real cite key is used and every figure stays citable).
+- name: ML-KEM-512/768/1024, HQC-128/192/256, ML-DSA-44/65/87, FALCON-512/1024 (= FN-DSA), SLH-DSA-128s/128f/192s/192f/256s/256f.
+- op1_ms, op2_ms: encapsulation, decapsulation (KEM) or sign, verify (signature). Copy ONLY figures the source reports.
 
-- cite_key: the source's cite key as in out/refs.bib / the sheets, e.g. "[Surname et al., 2026]" (quote it: it has a comma).
-  The source PDF must be in papers/ and extracted (it needs a sheet), so every figure can be cited.
-- page: page of the table in that source.
-- name: ML-KEM-512, ML-KEM-768, ML-KEM-1024, HQC-128, HQC-192, HQC-256, ML-DSA-44, ML-DSA-65, ML-DSA-87,
-  FALCON-512, FALCON-1024, SLH-DSA-128s, SLH-DSA-192s, SLH-DSA-256s (same names as the main table).
-- level: NIST level 1, 3 or 5.
-- keygen_ms; op1_ms, op2_ms = encapsulation, decapsulation (KEM) or sign, verify (signature), in milliseconds.
-  Convert operations per second to ms (1000 / ops_per_s) yourself and say so in the paper's limitations.
-- pk_bytes; size_bytes = ciphertext (KEM) or signature (signature scheme) bytes.
-Copy ONLY figures that the source reports. Never estimate a value. Leave out an algorithm the source does not report.
+Files now here
+- freitas_liboqs.csv  <- papers/freitas_pqc_liboqs_characterization.pdf (Freitas, Freitas, Souza; SSCAD; liboqs 0.10.1, x86-64 Ryzen 5 5500U,
+  2.1 GHz). Tables 2-5 (pp. 5-7); microseconds converted to ms (divided by 1000). Times are from the harness built with -O0 (the paper shows
+  the library kernels are unaffected). The message size of the signature timings is not stated. FN-DSA signature sizes are averages.
+- commey_macos.csv    <- papers/commey2025_pqc_consumer_electronics.pdf (Commey et al., arXiv 2505.02239v2; liboqs 0.8.0, Mac mini M4).
+  Tables X and XI (pp. 15-16), macOS reference platform; signatures at the 1 kB message; only the SHAKE SPHINCS+ rows are used
+  (named SLH-DSA-*). Times are printed with two decimals, so ML-KEM shows 0.01 ms for every operation: very coarse.
+- NOT used: Abbasi et al., Cryptography 9(2):32 (MDPI). Its Dilithium sizes (public key 1184 B, signature 2044 B at level 1) disagree with the sizes
+  both sources above and FIPS 204 give (1312 B and 2420 B for ML-DSA-44), and it names Kyber/NTRU/BIKE, not ML-KEM/HQC. It may still be cited in
+  the related work, but its tables are not a safe data source.
 
-Candidate sources found by a web search (check each one before using it; none is in papers/ yet):
-- liboqs characterisation of ML-KEM, ML-DSA, FN-DSA, SLH-DSA and HQC (SSCAD): https://sol.sbc.org.br/index.php/sscad/article/download/46647/46405/
-- Cross-platform evaluation of NIST PQC (MDPI Cryptography 9(2):32): https://www.mdpi.com/2410-387x/9/2/32
-- PQC for consumer electronics (arXiv 2505.02239): https://arxiv.org/abs/2505.02239
+The model's FIPS flag follows the algorithm family (ML-KEM, ML-DSA, SLH-DSA covered when FIPS 203/204/205 are among the sources), not the table.

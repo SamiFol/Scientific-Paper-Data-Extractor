@@ -248,6 +248,14 @@ def load_extra(fise, folder):
         if not rows or set(CSV_COLS) - set(rows[0]):
             raise ValueError(f"{path.name}: header must be {','.join(CSV_COLS)}")
         keys = {r["cite_key"].strip() for r in rows}
+        if len(keys) == 1 and next(iter(keys)).lower().startswith("file:"):
+            # the cite key is only known after extraction: "file:<part of the PDF name>" picks the sheet of that PDF
+            part = next(iter(keys))[5:].strip().lower()
+            hit = [f["cite_key"] for f in fise if part and part in str(f.get("source_file") or "").lower()]
+            if len(hit) != 1:
+                raise ValueError(f"{path.name}: 'file:{part}' matches {len(hit)} sources (the PDF must be in papers/ and extracted)")
+            rows = [dict(r, cite_key=hit[0]) for r in rows]
+            keys = {hit[0]}
         if len(keys) != 1 or not keys <= known:
             raise ValueError(f"{path.name}: one cite_key per file, and it must be a source in the sheets (got {sorted(keys)})")
         try:
@@ -262,11 +270,11 @@ def load_extra(fise, folder):
 def compare_datasets(primary, extra, fips_primary):
     """Per further table: the share of grid cells in which it selects the same algorithm as the primary table.
     FIPS flags of the primary are applied by name, because they come from the standards and not from a measurement."""
-    flag = {a["name"]: a["fips"] for a in primary}
+    flag = {a["name"]: a["fips"] for a in primary}      # names of the main table
     res = []
     for ex in extra:
-        for a in ex["algs"]:
-            a["fips"] = flag.get(a["name"])
+        for a in ex["algs"]:           # FIPS flags follow the family (standards), not the measurements
+            a["fips"] = FIPS_OF.get(a["family"]) if FIPS_OF.get(a["family"]) in fips_primary else None
         both = same = only_p = only_e = 0
         both_f = same_f = 0
         for kind, lv, b, t in product(("KEM", "SIG"), LEVELS, BYTES_GRID, MS_GRID):
