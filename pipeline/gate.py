@@ -35,7 +35,7 @@ def evaluate(draft, fise, analysis, review, paper_type, plan_text="", results_te
         warnings.append("NOVELTY NOT DISTINGUISHABLE from related work; sharpen it: "
                         + "; ".join(nov.get("sharpening_suggestions", [])[:3]))
     rec = ((analysis or {}).get("paper_type_recommendation") or {}).get("type")
-    if rec and rec != paper_type:
+    if rec and rec != paper_type and paper_type != "decision":     # decision is a deliberate choice
         warnings.append(f"the analyst recommends type '{rec}' but you run --type {paper_type}")
     return blockers, warnings
 

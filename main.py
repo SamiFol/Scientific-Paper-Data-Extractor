@@ -126,6 +126,10 @@ def main(argv=None):
         if step == "peer" or (step == "all" and config.PEER_ROUNDS > 0):
             from pipeline import peer
             peer.run(a.venue, rounds=config.PEER_ROUNDS or 1)
+            if step == "all" and not a.no_fix:      # the peer revisions are new text: the claim check and fix loop run again
+                left = fixloop.run()
+                if left:
+                    print(f"[fix] {len(left)} blocker(s) remain after the peer revisions")
         if step == "lint":
             lint.run()
         if step in ("gate", "latex", "pdf", "all"):
