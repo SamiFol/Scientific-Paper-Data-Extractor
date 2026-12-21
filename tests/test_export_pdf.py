@@ -1,4 +1,3 @@
-import subprocess
 import pytest
 from pipeline import export_pdf as pdf
 

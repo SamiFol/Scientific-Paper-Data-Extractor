@@ -24,7 +24,8 @@ Optional `experiment/` subproject produces the only numbers of our own (`out/res
 1. Put PDFs in `papers/`.
 2. `python main.py --type position --name MYNAME --pages 8 "Topic" "Venue"` runs everything:
    extract -> analyze -> literature -> write -> review -> fix (max 2 rounds) -> gate -> latex -> pdf.
-   Single steps: `--step extract|analyze|literature|write|review|fix|lint|gate|latex|pdf`.
+   Single steps: `--step index|extract|analyze|literature|write|review|fix|peer|audit|lint|gate|latex|pdf|submit`.
+   `--step peer`: a second model (set `MODEL_PEER` to another provider) reviews the draft like a committee reviewer, the criticised sections are revised from the existing sources only, and issues that need new sources or new work go to `out/human_todo.md` (history in `out/peer_review.md`). `--step audit --manuscript file.md`: scientific audit and research design. `--step submit`: go/no-go checklist for a conference. Set `DOC_NOUN=paper` for conference wording.
 3. Read `out/review.json`, `out/claims_vs_evidence.md`, `out/lint_report.md`, `out/human_todo.md`, `out/reading_list.md`.
 4. Experiment (empirical papers):
        python -m experiment.run --data data/hotpot_dev_distractor_v1.json --pilot --n 10   # debug

@@ -29,7 +29,10 @@ def require_api_key():
 
 # --- Models: "provider:model"; no prefix = gemini (override via .env). Claude: MODEL_SMART=anthropic:claude-sonnet-5-5 ---
 MODEL_FAST = os.getenv("MODEL_FAST", "gemini:gemini-3.1-flash-lite")     # PDF extraction
-MODEL_SMART = os.getenv("MODEL_SMART", "gemini:gemini-3-flash-preview")  # analysis + writing
+MODEL_SMART = os.getenv("MODEL_SMART", "gemini:gemini-3.1-flash-lite")  # analysis + writing (the -3-flash-preview name returned 404)
+MODEL_PEER = os.getenv("MODEL_PEER", MODEL_SMART)       # second-opinion reviewer: set to ANOTHER provider (groq:/mistral:/openrouter:/anthropic:)
+PEER_ROUNDS = int(os.getenv("PEER_ROUNDS", "1"))       # review+revise rounds in --step all (0 = off)
+PEER_TARGET = int(os.getenv("PEER_TARGET", "8"))       # stop when the reviewer scores at least this
 
 # On errors (429/503/404...) llm.py tries the next model in order.
 # Cerebras (small context) and Groq (tokens/minute cap) cope badly with big prompts, so they come last.

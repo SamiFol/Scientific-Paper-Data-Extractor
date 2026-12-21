@@ -1,6 +1,6 @@
 """Entry point.
   python main.py "Topic" "Venue"                           # full pipeline, up to PDF (gate in front of export)
-  python main.py --step index|extract|audit|submit|analyze|literature|write|review|fix|lint|gate|latex|pdf "Topic" "Venue"
+  python main.py --step index|extract|audit|peer|submit|analyze|literature|write|review|fix|lint|gate|latex|pdf "Topic" "Venue"
   python main.py --type position --name RCTA --pages 8 "Topic" "Venue"
   python main.py --type thesis --rag --pages 40 "Topic" "University"   # literature-review thesis, RAG evidence
   python main.py --draft old.md "Topic" "Venue"            # audit + rewrite an existing draft
@@ -14,7 +14,7 @@ import argparse
 import sys
 
 from pipeline import config
-LLM_STEPS = ("extract", "analyze", "write", "review", "fix", "audit")
+LLM_STEPS = ("extract", "analyze", "write", "review", "fix", "audit", "peer")
 
 
 def build_parser():
@@ -117,6 +117,9 @@ def main(argv=None):
             left = fixloop.run()
             if left:
                 print(f"[fix] {len(left)} blocker(s) remain after the fix loop")
+        if step == "peer" or (step == "all" and config.PEER_ROUNDS > 0):
+            from pipeline import peer
+            peer.run(a.venue, rounds=config.PEER_ROUNDS or 1)
         if step == "lint":
             lint.run()
         if step in ("gate", "latex", "pdf", "all"):
