@@ -108,3 +108,65 @@ def test_decision_type_without_a_table_fails_loudly(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(RuntimeError, match="performance table"):
         writer.run("topic")
+
+
+def test_strategies_are_defined_and_agree_on_the_reported_table():
+    a = decision.algorithms(method.parse_perf_rows(FIX.read_text()), {"203", "204", "205"})
+    c = decision.feasible(a, "SIG", 1, 10 ** 6, 10 ** 6)
+    assert decision.pick(c, "bytes-first") == "FALCON-512" and decision.pick(c, "time-first") == "FALCON-512"
+    assert decision.pick(c, "weighted-sum") == "FALCON-512" and decision.pick(c, "TOPSIS") == "FALCON-512"
+    synthetic = [{"name": "A", "bytes": 1500, "op_ms": 10.0}, {"name": "B", "bytes": 2000, "op_ms": 0.1}]
+    assert decision.pick(synthetic, "bytes-first") == "A" and decision.pick(synthetic, "time-first") == "B"
+    assert decision.pick([], "TOPSIS") is None
+    s = experiment(draws=100)["strategies"]
+    assert s["cells_feasible"] == 174 and s["differ_from_bytes_first"] == {"time-first": 0, "weighted-sum": 0, "TOPSIS": 0}
+
+
+def test_three_stability_assumptions_and_csv():
+    r = experiment(draws=100)
+    p = r["profiles"][0]
+    assert {"stability", "stability_stress", "stability_uniform"} <= set(p) and r["stability_se_max"] == 0.05
+    csv = decision.grid_csv(r["grid"]).splitlines()
+    assert len(csv) == 295 and csv[0].startswith("kind,level,max_bytes")
+
+
+def test_code_written_sections_are_recognised(tmp_path):
+    f = tmp_path / "a.md"
+    f.write_text("## Decision Model\n\ntext")
+    assert method.is_code_file(f, "decision") and not method.is_code_file(f, "thesis")
+    f.write_text("## Introduction\n\ntext")
+    assert not method.is_code_file(f, "decision")
+
+
+def test_lint_flags_section_numbers_and_promises_for_decision():
+    fise = [{"cite_key": "[A, 2020]", "title": "t", "year": 2020}]
+    md = ("# T\n\n## Abstract\n\nShort text here.\n\n## Introduction\n\nSection 2 outlines the method. We hypothesize that "
+          "lattice schemes are faster (H1). We plan to evaluate memory use.\n\n## References\n\n- [A, 2020] x\n")
+    res = lint.lint(md, fise, "decision")
+    assert res[lint.SECTION_REFS] and len(res[lint.PROMISES]) == 2
+    res2 = lint.lint(md, fise, "position")
+    assert res2[lint.SECTION_REFS] and not res2[lint.PROMISES]
+
+
+def test_year_and_venue_hygiene_in_references():
+    from pipeline.common import fix_year
+    from pipeline.agents import literature
+    assert fix_year(2024, "2505.08791v1") == 2025 and fix_year(2026, "2505.08791v1") == 2026 and fix_year(2024, None) == 2024
+    e = literature.sheet_entry({"cite_key": "[M, 2024]", "title": "T", "authors": ["A B"], "year": 2024, "venue": "N/A", "arxiv_id": "2505.08791v1"})
+    bib = literature.bibtex("m2025", e)
+    assert e["year"] == 2025 and "N/A" not in bib and "source: pdf" not in bib and "howpublished" not in bib
+    f = {"cite_key": "[M, 2024]", "title": "T", "authors": ["A B"], "year": 2024, "venue": "N/A", "arxiv_id": "2505.08791v1"}
+    line = writer._references([f])
+    assert "(2025)" in line and "N/A" not in line
+
+
+def test_peer_issues_on_code_sections_go_to_the_human(tmp_path, monkeypatch):
+    from pipeline import peer
+    monkeypatch.setattr(config, "PAPER_TYPE", "decision")
+    a, b = tmp_path / "05_decision-model.md", tmp_path / "01_introduction.md"
+    a.write_text("## Decision Model\n\ntext")
+    b.write_text("## Introduction\n\ntext")
+    todo, human = peer.map_issues([{"section": "Decision Model", "severity": "major", "problem": "p", "fix": "rewrite", "instruction": "i"},
+                                   {"section": "Introduction", "severity": "minor", "problem": "q", "fix": "cut", "instruction": "j"}],
+                                  [a, b])
+    assert list(todo) == [b] and len(human) == 1 and "written by the code" in human[0]

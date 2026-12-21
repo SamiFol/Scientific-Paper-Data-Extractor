@@ -4,7 +4,7 @@ A revision that adds a lint blocker is reverted. Writes out/peer_review.json (la
 import json
 import re
 
-from pipeline import config, fixloop, llm, prompts
+from pipeline import config, fixloop, llm, method, prompts
 from pipeline.agents import reviewer
 from pipeline.agents.extractor import load_all
 from pipeline.common import CITE_RE, cite_parts
@@ -42,6 +42,9 @@ def map_issues(issues, files):
             continue
         sec = re.sub(r"^[\d.\s]+", "", str(i.get("section", ""))).strip().lower()
         f = next((f for f, h in heads.items() if sec and (sec == h or sec in h or h in sec)), None)
+        if f is not None and method.is_code_file(f, config.PAPER_TYPE):
+            human.append(f"{i.get('section')}: {i.get('problem')} (section written by the code: change pipeline/decision.py or pipeline/method.py)")
+            continue
         if f is None:
             human.append(f"{i.get('section')}: {i.get('problem')} (could not map to a section: {i.get('instruction')})")
         else:

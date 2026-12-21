@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 from pipeline import config
 from pipeline.agents.extractor import load_all
-from pipeline.common import bibkey
+from pipeline.common import bibkey, fix_year
 
 ATOM = "{http://www.w3.org/2005/Atom}"
 UA = {"User-Agent": "paper_project/1.0 (research tool)"}
@@ -127,14 +127,17 @@ def sheet_entry(f):
     if not (f.get("title") and authors and isinstance(f.get("year"), int)):
         return None
     aid = f.get("arxiv_id")
-    return {"label": f.get("cite_key"), "title": f["title"], "authors": authors, "year": f["year"], "venue": f.get("venue") or "",
+    year = fix_year(f["year"], aid)
+    venue = (f.get("venue") or "").strip()
+    venue = "" if venue.lower() in ("n/a", "na", "none", "unknown") else venue
+    return {"label": f.get("cite_key"), "title": f["title"], "authors": authors, "year": year, "venue": venue,
             "arxiv_id": aid, "url": f"https://arxiv.org/abs/{aid}" if aid else None, "source": "pdf"}
 
 
 def bibtex(key, e):
     f = lambda s: str(s).replace("{", "").replace("}", "")
     fields = [("title", "{" + f(e["title"]) + "}"), ("author", " and ".join(f(a) for a in e["authors"])),
-              ("year", e["year"]), ("note", f"source: {e['source']}")]
+              ("year", e["year"])]
     if e.get("label"):                  # draft citation label; export_latex maps label -> key through this
         fields.append(("citelabel", f(e["label"])))
     if e.get("venue"):

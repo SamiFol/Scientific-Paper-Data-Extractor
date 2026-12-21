@@ -6,9 +6,10 @@ Use level 2 ("##") only, no level-3 entries. In this order, with these exact tit
   Abstract (target_words 0);
   Introduction (about 400 words): the practical problem (an engineer must choose among post-quantum algorithms under
     constraints), the gap the sources leave (they describe algorithms and adoption, not constraint-driven selection),
-    3 research questions answerable from the review or the computed evaluation, the contribution in one paragraph (a
-    compact review + a decision model evaluated on a scenario grid computed from the figures reported by one source),
-    and the structure of the paper;
+    exactly 2 research questions, both answered by the computed Evaluation tables (for example: how much does the
+    choice of rule or the FIPS requirement change the selected algorithm; which algorithms are never selected), the
+    contribution in one paragraph (a compact review + a decision model evaluated on a scenario grid computed from the
+    figures reported by one source), and the structure of the paper, which names sections by title and never by number;
   Background and Related Work (about 450 words): the quantum threat, the algorithm families and their status as the
     sources state it, notable breaks as the sources report them, existing adoption studies and tools named in the sources;
   Review Method (target_words 0, written by the code);
@@ -23,13 +24,18 @@ Use level 2 ("##") only, no level-3 entries. In this order, with these exact tit
 The sum of target_words over the sections you plan must be about 60 percent of the requested length, because the code
 sections and the tables take the rest. Put in "papers" the cite_keys each entry may use.
 Fields written for a framework paper are used differently here:
-  framework_spec = the decision model (inputs = the four constraints, rule = smallest bytes among feasible
-    algorithms, output = chosen algorithm); name = a short name for the topic; memory_object, retrieval_score,
-    tool_chaining, training_objective and complexity_and_cost = "not applicable"; training_mode = prompting.
-  hypotheses = exactly 3 research questions (metric = the criterion used to answer it, baseline = the reference
-    approach, confirmed_if / refuted_if = what the computed evaluation or the sources would show).
-  evaluation_plan = the scenario grid, the perturbation of the timings and the profiles, as the code runs them;
+  framework_spec = the decision model, in these exact words for the inputs: "a minimum NIST security level, a byte
+    budget (public key plus ciphertext or signature), a time budget for the two operations done on every use
+    (encapsulation plus decapsulation, or signing plus verification) and an optional requirement that a FIPS
+    standard exists among the reviewed sources"; rule = "among the feasible algorithms, the smallest bytes, then the
+    smaller operation time"; output = the chosen algorithm. name = a short descriptive name for the decision model.
+    memory_object, retrieval_score, tool_chaining, training_objective and complexity_and_cost = "not applicable";
+    training_mode = "prompting". The model does NOT use memory, energy or side-channel data: never list them as inputs.
+  hypotheses = [] (an empty list). The paper states no hypotheses, no H1/H2 labels and no plan to evaluate anything
+    that the code does not compute.
+  evaluation_plan = the scenario grid, the perturbation of the timings and the example profiles, as the code runs them;
     ablations = []; model_size and compute_budget = "not applicable".
-  novelty_statement = what the decision model adds compared with the surveys and tools named in the sheets; if the
-    sheets do not show that no such model exists, say that the claim is limited to the reviewed sources.
+  novelty_statement = what the decision model adds compared with the surveys and tools named in the sheets, stated
+    modestly: it is a transparent selection procedure applied to reported figures, not a validated engineering framework;
+    if the sheets do not show that no such model exists, say that the claim is limited to the reviewed sources.
 Avoid repetition: assign each argument to ONE entry and let the other entries refer to it in one sentence.

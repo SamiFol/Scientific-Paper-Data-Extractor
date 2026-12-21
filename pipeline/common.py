@@ -40,3 +40,9 @@ def bibkey(first_author, year):
     name = (first_author or "x").strip()
     last = name.split(",")[0] if "," in name else name.split()[-1]
     return re.sub(r"[^a-z0-9]", "", last.lower()) + str(year or "")
+
+
+def fix_year(year, arxiv_id):
+    """An arXiv id YYMM.nnnn cannot be older than its own submission: if the sheet's year is earlier, use the id's year."""
+    m = re.match(r"(\d{2})(0[1-9]|1[0-2])\.\d+", str(arxiv_id or ""))
+    return 2000 + int(m.group(1)) if m and isinstance(year, int) and year < 2000 + int(m.group(1)) else year

@@ -21,8 +21,10 @@ TABLE_UNVERIFIED = "Table rows not found in the sources (check manually)"
 UNCITED = "Sources never cited"
 REPEATS = "Repeated openings or sentences"
 ABSTRACT_LONG = "Abstract longer than 250 words"
+SECTION_REFS = "Section numbers cited in prose"
+PROMISES = "Hypotheses or evaluations promised but not carried out"
 TERMS = "Wording to fix (known errors from the review brief)"
-BLOCKING = (PLACEHOLDERS, OWN_CLAIMS, UNKNOWN_CITES, CITED_NUMBERS, UNTRACED, TABLE_MISMATCH)
+BLOCKING = (PLACEHOLDERS, OWN_CLAIMS, UNKNOWN_CITES, CITED_NUMBERS, UNTRACED, TABLE_MISMATCH, SECTION_REFS, PROMISES)
 
 PAGE_RE = re.compile(r"\(pp?\.\s*\d+(?:\s*[-–]\s*\d+)?\)")   # page references like (p. 5) are not claims
 ID_RE = re.compile(r"\b(?:FIPS|SP|IR|RFC)\s*\d+(?:[-–]\d+)*")
@@ -122,6 +124,9 @@ def table_checks(prose, source_texts, window=160, lookup=None):
     return bad, unverified
 
 
+SECTION_NUM_RE = re.compile(r"\bSections? (\d+|[IVX]+)\b")
+PROMISE_RE = re.compile(r"(?i)\bwe (plan|intend|will) to (evaluate|test|measure|investigate|compare)|\bwe hypothesi[sz]e\b|\(H\d\)|\bhypothes[ie]s H\d")
+
 TERM_WATCH = [
     (r"\b(hypothesis|hypotheses) H\d\b|\bH[1-3]\b(?=[ ,.)])", "a hypothesis label is used but no hypothesis is stated; state it or drop it"),
     (r"\bML-WE\b", "write MLWE"),
@@ -155,7 +160,8 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
     own_vals = values_in(plan_text) + values_in(results_text)          # plan.txt + results.json
     all_vals = own_vals + [v for vs in sheet_vals.values() for v in vs]
     r = {k: [] for k in (PLACEHOLDERS, OWN_CLAIMS, UNKNOWN_CITES, CITED_NUMBERS, UNTRACED,
-                         UNTRACED_INTS, TABLE_MISMATCH, TABLE_UNVERIFIED, UNCITED, REPEATS, ABSTRACT_LONG, TERMS)}
+                         UNTRACED_INTS, TABLE_MISMATCH, TABLE_UNVERIFIED, UNCITED, REPEATS, ABSTRACT_LONG, TERMS,
+                         SECTION_REFS, PROMISES)}
 
     for ln in body.splitlines():
         if PLACEHOLDER_RE.search(ln):
@@ -173,6 +179,11 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
         generic = any(re.search(p, sent, re.I) for p in pats) and not CITE_RE.search(sent)
         if (ours or generic) and not hedged:
             r[OWN_CLAIMS].append(sent.strip()[:160])
+
+        if SECTION_NUM_RE.search(sent):             # LaTeX numbers the sections; a number written in prose is usually wrong
+            r[SECTION_REFS].append(sent.strip()[:140])
+        if paper_type == "decision" and PROMISE_RE.search(sent):
+            r[PROMISES].append(sent.strip()[:140])
 
         sent_keys = [k for m in CITE_RE.finditer(sent) for k in cite_parts(m.group(1))]
         for k in sent_keys:

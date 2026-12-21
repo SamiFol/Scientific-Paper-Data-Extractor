@@ -5,6 +5,7 @@ import re
 
 from pipeline import decision, method, config, evidence, llm, prompts
 from pipeline.agents.extractor import load_all
+from pipeline.common import fix_year
 from pipeline.rules import GLOBAL_RULES
 
 TYPES = ("position", "empirical", "thesis", "decision")
@@ -36,7 +37,7 @@ def _first_sentence(text):
     return re.split(r"(?<=[.!?])\s", body, maxsplit=1)[0][:160]
 
 
-def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan="", results="", excerpts=""):
+def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan="", results="", excerpts="", own=""):
     target = int(sec.get("target_words") or 400)
     level = int(sec.get("level") or 2)
     head = "#" * level + " " + sec["title"]
@@ -48,6 +49,9 @@ def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, p
         extras.append(prompts.load("writer_extra_table1"))
     if "algorithm" in sec["title"].lower() or "pseudocode" in kp.lower():
         extras.append(prompts.load("writer_extra_algorithm"))
+    if own:                           # the model must describe the paper's own contribution exactly as the code did
+        extras.append("OWN CONTRIBUTION, already written by the code (describe the decision model and its findings ONLY as these "
+                      "two sections do; copy numbers exactly; do not add constraints, metrics or claims that are not here):\n" + own)
     dump = lambda x: json.dumps(x, ensure_ascii=False)
     prompt = prompts.load(
         "writer_section", title=title, topic=topic, paper_type=config.PAPER_TYPE,
@@ -72,7 +76,7 @@ def _references(fise):
     lines = []
     for f in sorted(fise, key=lambda x: x["cite_key"]):
         authors = ", ".join(a if isinstance(a, str) else a.get("name", "") for a in (f.get("authors") or []))
-        lines.append(f"- {f['cite_key']} {authors} ({f.get('year')}). {f.get('title')}. {'' if (f.get('venue') or 'N/A') == 'N/A' else f.get('venue')}")
+        lines.append(f"- {f['cite_key']} {authors} ({fix_year(f.get('year'), f.get('arxiv_id'))}). {f.get('title')}. {'' if (f.get('venue') or 'N/A').strip().lower() in ('n/a', 'na', 'none', 'unknown') else f.get('venue')}")
     return "\n".join(lines)
 
 
@@ -87,6 +91,7 @@ def _run_decision(fise):
     grid = res.pop("grid")
     config.RESULTS_FILE.write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
     (config.OUT_DIR / "decision_grid.json").write_text(json.dumps(grid, ensure_ascii=False), encoding="utf-8")
+    (config.OUT_DIR / "decision_grid.csv").write_text(decision.grid_csv(grid), encoding="utf-8")
     evidence.save({perf[0]: [perf[3]]})        # the source page is evidence: its numbers are traceable
     print(f"[3] decision analysis: {res['grid_size']} grid cells, FIPS effect {res['fips_effect']} -> {config.RESULTS_FILE}")
     return decision.sections(res, config.DOC_NOUN, first_table=3)
@@ -148,7 +153,7 @@ def run(topic, venue=None):
                 excerpts, found = evidence.for_section(sec, fise, index=index)
                 evidence.save(found)
             text = _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan, results,
-                                  excerpts)
+                                  excerpts, own="\n\n".join(dec) if dec else "")
             if config.PAPER_TYPE in REVIEW_LIKE and title_l.startswith("comparative") \
                     and "reported performance of the algorithms" not in text.lower():
                 perf = method.find_perf_table(fise, config.PAPERS_DIR)

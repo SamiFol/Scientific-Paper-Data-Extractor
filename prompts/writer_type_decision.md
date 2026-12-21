@@ -9,6 +9,16 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
   only with numbers and facts that appear in RESULTS (results.json) and in the Evaluation tables; copy values exactly and
   say they are computed from the figures REPORTED by the source, not measured by the authors. State the limits: one
   source table, hardware not stated, illustrative budgets, no measured deployment, no comparison with a real system.
+- Name the sections by title in any roadmap ("the Decision Model section"); never write "Section 2" or "Section IV".
+- State no hypothesis (no H1, H2), no plan or promise ("we plan to evaluate", "we hypothesize") and no claim about time
+  saved for engineers: none of that is computed. Possible extensions go in ONE sentence of the Discussion, as future work.
+- The model uses a byte budget, a time budget, a security level and an optional FIPS requirement. Memory, energy and
+  side-channel resistance are NOT in the model: mention them only as limits, never as inputs or findings.
+- Keep three kinds of statement apart and mark them in the wording: "the source reports ..." (a finding of a cited source),
+  "the model computes ..." (a number in the Evaluation tables) and "this suggests ..." (the authors' interpretation).
+  A general finding of a source (for example that lattice schemes are efficient) is never presented as a result of the model.
+- Do not call the review "rigorous" or "systematic", and do not claim the model is validated, effective or better than
+  another method: it is a transparent procedure whose behaviour on one reported table is computed.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it
   does not say an algorithm is "best" in general.
 - Present each approach with: its idea, the security or correctness assumption the source states, the

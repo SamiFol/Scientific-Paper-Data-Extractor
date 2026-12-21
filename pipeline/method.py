@@ -8,6 +8,20 @@ def is_method_title(title):
     return re.sub(r"^[\d.\s]+", "", title).strip().lower() in ("review method", "review methodology", "methodology")
 
 
+CODE_TITLES = {"thesis": ("review method", "review methodology", "methodology"),
+               "decision": ("review method", "review methodology", "methodology", "decision model", "evaluation")}
+
+
+def is_code_file(path, paper_type):
+    """True for a section file written by the code (Review Method; Decision Model and Evaluation): no model may rewrite it."""
+    try:
+        first = next((l for l in path.read_text(encoding="utf-8").splitlines() if l.strip()), "")
+    except OSError:
+        return False
+    title = re.sub(r"^[#\s\d.]+", "", first).strip().lower()
+    return first.lstrip().startswith("#") and title in CODE_TITLES.get(paper_type, ())
+
+
 def _cell(v):
     return " ".join(str(v or "").replace("|", "/").split())
 

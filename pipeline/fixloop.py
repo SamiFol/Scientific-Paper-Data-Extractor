@@ -2,7 +2,7 @@
 import json
 import re
 
-from pipeline import config, evidence, gate, llm, prompts
+from pipeline import config, evidence, gate, llm, method, prompts
 from pipeline.agents import reviewer, writer
 from pipeline.agents.extractor import load_all
 from pipeline.common import CITE_RE, cite_parts
@@ -28,6 +28,7 @@ def locate(issue, files):
 def collect(review, files):
     """{section_file: [issue, ...]} from lint blockers and unsupported claims."""
     out = {}
+    files = [f for f in files if not method.is_code_file(f, config.PAPER_TYPE)]   # code-written sections are never rewritten
     res = gate.lint.lint(config.DRAFT_FILE.read_text(encoding="utf-8"), load_all(), config.PAPER_TYPE,
                          _read(config.PLAN_FILE), _read(config.RESULTS_FILE), passages=evidence.load(),
                          lookup=evidence.lookup_for(load_all()))
