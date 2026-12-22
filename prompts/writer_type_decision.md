@@ -29,6 +29,13 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
   say how many grid cells they are selected in. Say that the four strategies agree "on this table, because of dominance",
   never "highly consistent" and never that they are equivalent in general. Say that the FIPS requirement changes the choice
   "in these profiles", not that it "significantly alters" availability.
+- If RESULTS contain "cross_dataset", the paper has more than one performance table: say so in the abstract and the introduction
+  (how many tables, from which sources, and the numbers of cells with the same choice from RESULTS), and in the discussion say which
+  differences between the tables occur and why they may occur (different hardware or libraries); do not call the tables independent measurements
+  of one system. Never write that the model is "validated" by them.
+- The stability under the stress spread is the more realistic one when the tables differ by large factors (see the ratios in the
+  Evaluation): when you write about stability, give the lowest value of the stress run and the profile it belongs to, not only the
+  base run. Never write "robust" for a selection whose stress stability is below 0.9.
 - Key generation time is NOT a constraint or a selection criterion of the model; mention it only as reported and compared.
 - Memory is not a constraint of the model: never write "memory budgets" or "memory constraints" as something the model uses.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it

@@ -288,7 +288,13 @@ def compare_datasets(primary, extra, fips_primary):
             if fp and fe:
                 both_f += 1
                 same_f += fp == fe
+        prim = {a["name"]: a for a in primary}
+        ratios = sorted(round(a["op_ms"] / prim[a["name"]]["op_ms"], 4) for a in ex["algs"] if a["name"] in prim and prim[a["name"]]["op_ms"])
         res.append({"cite_key": ex["cite_key"], "page": ex["page"], "algorithms": len(ex["algs"]),
+                    "op_time_ratios": {"n": len(ratios), "min": ratios[0] if ratios else None, "max": ratios[-1] if ratios else None,
+                                       "median": ratios[len(ratios) // 2] if ratios else None,
+                                       "within_spread": sum(1 / SPREAD <= r <= SPREAD for r in ratios),
+                                       "within_stress": sum(1 / STRESS <= r <= STRESS for r in ratios)},
                     "names_missing_from_primary": sorted({a["name"] for a in ex["algs"]} - set(flag)),
                     "cells_both_feasible": both, "same_choice": same, "feasible_only_primary": only_p, "feasible_only_extra": only_e,
                     "cells_both_feasible_fips": both_f, "same_choice_fips": same_f})
@@ -368,6 +374,11 @@ def sections(res, noun="paper", first_table=4):
         "criterion as the ideal point and the largest as the anti-ideal point, computes the distances d+ and d- of each algorithm to them, "
         "and returns the largest d- / (d+ + d-); the quotient is 0 when both distances are 0. In all four, ties go to the smaller b(a), then to the name. "
         "Scaling is done separately for each deployment, using only its own feasible set S, so weighted-sum and TOPSIS scores are for comparison within one deployment and not across deployments.", ""]
+    cdk = [c["cite_key"] for c in res.get("cross_dataset") or []]
+    if cdk:
+        formal.append(f"The main table is the only one the selections and Tables below are computed from. {len(cdk)} further performance table(s) "
+                      f"({', '.join(cdk)}) are used only for the comparison in the section on robustness across performance tables.")
+        formal.append("")
     th = res["thresholds"]
     rows = ["| Kind | Level | Smallest bytes | Smallest operation time (ms) | Smallest key generation (ms) |", "|---|---|---|---|---|"]
     for k, v in th.items():
@@ -447,6 +458,15 @@ def sections(res, noun="paper", first_table=4):
             ev.append(f"| {c['cite_key']} (p. {c['page']}) | {c['algorithms']} | {c['cells_both_feasible']} | {c['same_choice']} | "
                       f"{c['same_choice_fips']} of {c['cells_both_feasible_fips']} | {c['feasible_only_primary'] + c['feasible_only_extra']} |")
         ev.append("")
+        rr = [(c["cite_key"], c["op_time_ratios"]) for c in cd if c.get("op_time_ratios", {}).get("n")]
+        if rr:
+            ev += ["The perturbation of the sensitivity analysis can be compared with the real differences between sources. For the same algorithm, "
+                   "the operation time reported by another table divided by the one of the main table is "
+                   + "; ".join(f"between {_fmt(r['min'])} and {_fmt(r['max'])} (median {_fmt(r['median'])}) in {k}, where {r['within_spread']} of {r['n']} "
+                                f"ratios lie within the spread of 1/{_fmt(res['spread_factor'])} to {_fmt(res['spread_factor'])} and {r['within_stress']} of {r['n']} "
+                                f"within the stress spread of 1/{_fmt(res['stress_factor'])} to {_fmt(res['stress_factor'])}" for k, r in rr)
+                   + ". The tables come from different hardware, library versions and measurement methods, so these ratios describe the "
+                   "disagreement between sources and not the variation of one system.", ""]
     else:
         ev += ["### Scope of the evidence", "",
                "Every figure comes from one performance table of one source. The results therefore describe that table; they do not show "
