@@ -180,7 +180,7 @@ def grid_stability(algs, draws):
         c = pick(feasible(algs, kind, lv, b, t))
         if c:
             vals.append(stability(algs, draws, kind, lv, b, t, False, c))
-    return {"cells": len(vals), "mean": round(sum(vals) / len(vals), 3), "min": round(min(vals), 3), "cells_below_090": sum(v < 0.9 for v in vals)}
+    return {"cells": len(vals), "mean": round(sum(vals) / len(vals), 3), "min": round(min(vals), 3), "threshold": 0.9, "cells_below_090": sum(v < 0.9 for v in vals)}
 
 
 def stability(algs, draws, kind, level, max_bytes, max_ms, need_fips, chosen):

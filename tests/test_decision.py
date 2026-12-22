@@ -342,4 +342,4 @@ def test_empirical_resampling_and_worst_case_use_the_other_tables():
     assert wc["algorithms"] == 3 and wc["cells"] > 0 and wc["same"] + wc["changed"] + wc["infeasible"] == wc["cells"]
     assert wc["infeasible"] > 0                                                                   # a time budget met only by the fast table
     g = decision.grid_stability(main, dr)
-    assert 0 < g["mean"] <= 1 and g["min"] <= g["mean"]
+    assert 0 < g["mean"] <= 1 and g["min"] <= g["mean"] and g["threshold"] == 0.9
