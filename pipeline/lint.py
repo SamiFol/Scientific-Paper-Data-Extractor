@@ -127,6 +127,7 @@ def table_checks(prose, source_texts, window=160, lookup=None):
 SECTION_NUM_RE = re.compile(r"\bSections? (\d+|[IVX]+)\b")
 MEMORY_RE = re.compile(r"(?i)\bmemory (budget|constraint|usage|footprint|requirement)s?\b")
 MEMORY_OK = re.compile(r"(?i)\b(not|future|exclud|without|beyond|ignor|neither|nor|extension|could|would|if)\b")
+MEMORY_MODEL = re.compile(r"(?i)\b(we|our|the model|pqc-select|this paper|the rule|the selection|the selector|the framework)\b")   # memory as context ("engineers face memory constraints") is fine
 PROMISE_RE = re.compile(r"(?i)\bwe (plan|intend|will) to (evaluate|test|measure|investigate|compare)|\bwe hypothesi[sz]e\b|\(H\d\)|\bhypothes[ie]s H\d")
 
 TERM_WATCH = [
@@ -181,7 +182,7 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
             title = part.split("\n", 1)[0].strip().lower()
             if i == 0 or title.startswith("introduction"):
                 for sent in re.split(r"(?<=[.!?])\s+", part):
-                    if MEMORY_RE.search(sent) and not MEMORY_OK.search(sent):
+                    if MEMORY_RE.search(sent) and MEMORY_MODEL.search(sent) and not MEMORY_OK.search(sent):
                         r[PROMISES].append(sent.strip()[:140])
     cited = set()
     for sent in units(prose):

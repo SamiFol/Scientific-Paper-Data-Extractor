@@ -22,7 +22,9 @@ def needle(item):
 def locate(issue, files):
     """Return the section file containing the issue text, or None."""
     n = needle(issue)
-    return next((f for f in files if n and n in " ".join(f.read_text(encoding="utf-8").split())), None)
+    def plain(f):                                   # lint reads the prose without citations: compare in the same form
+        return " ".join(CITE_RE.sub(" ", f.read_text(encoding="utf-8")).split())
+    return next((f for f in files if n and n in plain(f)), None)
 
 
 def collect(review, files):

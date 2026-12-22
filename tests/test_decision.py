@@ -101,9 +101,11 @@ def test_dominance_explains_agreement_and_formal_definition_is_in_the_text():
 
 def test_lint_flags_memory_as_a_model_constraint_only_for_decision():
     fise = [{"cite_key": "[A, 2020]", "title": "t", "year": 2020}]
-    bad = "# T\n\n## Abstract\n\nShort text.\n\n## Introduction\n\nEngineers face memory budgets and time limits.\n\n## References\n\n- [A, 2020] x\n"
-    ok = bad.replace("face memory budgets and time limits", "may later add memory budgets, which the model does not use")
+    bad = "# T\n\n## Abstract\n\nShort text.\n\n## Introduction\n\nThe model sets memory budgets and time limits.\n\n## References\n\n- [A, 2020] x\n"
+    ok = bad.replace("sets memory budgets and time limits", "may later add memory budgets, which the model does not use")
     assert lint.lint(bad, fise, "decision")[lint.PROMISES] and not lint.lint(ok, fise, "decision")[lint.PROMISES]
+    ctx = bad.replace("The model sets memory budgets and time limits.", "Engineers must navigate memory constraints and time limits.")
+    assert not lint.lint(ctx, fise, "decision")[lint.PROMISES]          # memory as context of the problem is not a claim about the model
 
 
 def test_review_method_says_how_many_sources_are_cited():
@@ -241,7 +243,7 @@ def test_extra_dataset_csv_and_cross_dataset_agreement(tmp_path):
 
 def test_clean_model_text_repairs_promises_and_memory_claims():
     t = ("We hypothesize that this helps. The model maps levels to bytes. We plan to evaluate memory use later. "
-         "It sets memory budgets for the device.\n| a | b |")
+         "The model sets memory budgets for the device.\n| a | b |")
     intro = method.clean_model_text(t, "01_introduction")
     assert "hypothesize" not in intro and "Future work could evaluate" in intro and "memory budgets" not in intro and "| a | b |" in intro
     disc = method.clean_model_text(t, "07_discussion-and-limitations")
@@ -254,7 +256,7 @@ def test_lint_memory_only_in_abstract_and_introduction_and_wording_is_a_warning(
           "Memory constraints present a challenge. NIST has standardized algorithms such as FIPS 203.\n\n## References\n\n- [A, 2020] x\n")
     r = lint.lint(md, fise, "decision")
     assert not r[lint.PROMISES]
-    bad = md.replace("Short text.", "It handles memory budgets.")
+    bad = md.replace("Short text.", "The model handles memory budgets.")
     assert lint.lint(bad, fise, "decision")[lint.PROMISES]
     assert not any("standardized algorithms such" in x for x in lint.lint(md, fise, "decision")[lint.TERMS])
 
@@ -451,3 +453,12 @@ def test_cut_foreign_sections_removes_a_whole_paper_written_into_one_section():
 def test_budget_sensitivity_reports_budget_type_and_algorithms():
     r = decision.budget_sensitivity(_toy(), 0.2)
     assert r["by_bytes"] + r["by_time"] >= r["any_changes"] and sum(r["changed_choices"].values()) == r["any_changes"]
+
+
+def test_locate_finds_a_sentence_whose_words_are_split_by_a_citation(tmp_path):
+    from pipeline import fixloop
+    a = tmp_path / "01_introduction.md"
+    b = tmp_path / "02_background.md"
+    a.write_text("These studies [A, 2020] provide essential data on memory constraints.", encoding="utf-8")
+    b.write_text("These studies provide a different view.", encoding="utf-8")
+    assert fixloop.locate("These studies provide essential data on memory constraints.", [a, b]) == a

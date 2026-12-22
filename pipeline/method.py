@@ -206,6 +206,7 @@ PLAN_RE = re.compile(r"\b([Ww])e (?:plan|intend|will) to (evaluate|test|measure|
 HYPO_RE = re.compile(r"(?i)\bwe hypothesi[sz]e\b|\(H\d\)|\bhypothes[ie]s H\d")
 MEM_RE = re.compile(r"(?i)\bmemory (budget|constraint|usage|footprint|requirement)s?\b")
 MEM_OK = re.compile(r"(?i)\b(not|future|exclud|without|beyond|ignor|neither|nor|extension|could|would|if)\b")
+MEM_MODEL = re.compile(r"(?i)\b(we|our|the model|pqc-select|this paper|the rule|the selection|the selector|the framework)\b")
 
 
 NOVELTY_RE = re.compile(r"(?i)\b(rather than (offering|providing|presenting) (a |an )?(novel|new)\b|not (a|an) (novel|new) (research )?(finding|result|contribution)|"
@@ -253,7 +254,7 @@ def clean_model_text(text, where=""):
             continue
         keep = []
         for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line):
-            if HYPO_RE.search(sent) or NOVELTY_RE.search(sent) or (UNCITED_RE.search(sent) and "[" not in sent) or (drop_mem and MEM_RE.search(sent) and not MEM_OK.search(sent)):
+            if HYPO_RE.search(sent) or NOVELTY_RE.search(sent) or (UNCITED_RE.search(sent) and "[" not in sent) or (drop_mem and MEM_RE.search(sent) and MEM_MODEL.search(sent) and not MEM_OK.search(sent)):
                 continue
             for rx, fn in WORDS_FIX:
                 sent = rx.sub(fn, sent)
