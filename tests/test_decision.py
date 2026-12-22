@@ -386,3 +386,13 @@ def test_violations_deploy_the_main_choice_with_the_figures_of_another_table():
     assert same["violated"] == 0 and same["cells"] == v["cells"]
     small = [dict(a, level=0) for a in main]
     assert decision.violations(main, small)["level"] > 0
+
+
+def test_keys_of_own_measurements_are_not_citations():
+    t = method.clean_model_text("The choice agrees across tables [own:liboqs-0.17.0][own:openssl-3.5.4]. Another sentence follows [A, 2020].", "introduction")
+    assert "own:" not in t and "(measurements made for this paper)" in t and "[A, 2020]" in t
+
+
+def test_own_keys_are_removed_from_lists_of_citations():
+    t = method.clean_model_text("This holds [A, 2020; B, 2021; own:liboqs-0.17.0; own:openssl-3.5.4]. Also [own:x; C, 2022].", "introduction")
+    assert "own:" not in t and "[A, 2020; B, 2021]" in t and "[C, 2022]" in t

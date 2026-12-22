@@ -38,14 +38,21 @@ def _first_sentence(text):
 
 
 def _shorten(text, limit):
-    """Ask the model once to cut a text that is far above its word limit. The result is used only if it adds no number and no citation
+    """Ask the model to cut a text that is far above its word limit (at most twice). The result is used only if it adds no number and no citation
     that the original did not have and is really shorter; otherwise the original stays (a missing cut is better than a changed claim)."""
-    new = llm.call(config.MODEL_SMART, prompts.load("writer_shorten", limit=limit, text=text), _system(), max_tokens=config.MAX_OUT_WRITE, temperature=0.2).strip()
-    nums = lambda t: set(re.findall(r"\d[\d,]*(?:\.\d+)?", t))
+    nums = lambda t: set(re.findall(r"\d+(?:,\d{3})*(?:\.\d+)?", t))
     cites = lambda t: {m.group(0) for m in CITE_RE.finditer(t)}
-    ok = new and _words(new) < _words(text) and nums(new) <= nums(text) and cites(new) <= cites(text)
-    print(f"  shortened {_words(text)} -> {_words(new)} words" if ok else "  shortening rejected (it changed numbers or citations); the original stays")
-    return new if ok else text
+    note = ""
+    for attempt in (1, 2):
+        new = llm.call(config.MODEL_SMART, prompts.load("writer_shorten", limit=limit, text=note + text), _system(), max_tokens=config.MAX_OUT_WRITE, temperature=0.2).strip()
+        added_n, added_c = nums(new) - nums(text), cites(new) - cites(text)
+        if new and _words(new) < _words(text) and not added_n and not added_c:
+            print(f"  shortened {_words(text)} -> {_words(new)} words")
+            return new
+        print(f"  shortening attempt {attempt} rejected (new numbers {sorted(added_n)[:4]}, new citations {sorted(added_c)[:3]}, {_words(new)} words)")
+        note = (f"(The previous attempt was rejected because it added {sorted(added_n)[:6] + sorted(added_c)[:3]} or was not shorter. "
+                "Only delete words and sentences; do not rewrite numbers or citations.)\n\n")
+    return text
 
 
 def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan="", results="", excerpts="", own=""):
@@ -168,6 +175,11 @@ def run(topic, venue=None):
                 evidence.save(found)
             text = _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan, results,
                                   excerpts, own="\n\n".join(dec) if dec else "")
+            target = int(sec.get("target_words") or 0)
+            if config.PAPER_TYPE == "decision" and target:                    # before the code-written tables are put in: only prose is cut
+                text = method.clean_model_text(text, title_l)
+                if _words(text) > 1.2 * target and not any(ln.lstrip().startswith("|") for ln in text.split("\n")):    # the page limit is hard: the models overrun their budgets
+                    text = _shorten(text, int(1.1 * target))
             if config.PAPER_TYPE in REVIEW_LIKE and title_l.startswith("comparative") \
                     and "reported performance of the algorithms" not in text.lower():
                 perf = method.find_perf_table(fise, config.PAPERS_DIR)
@@ -181,10 +193,6 @@ def run(topic, venue=None):
             text = method.noun_fix(text, config.DOC_NOUN)
             if config.PAPER_TYPE == "decision":
                 text = method.clean_model_text(text, title_l)
-                target = int(sec.get("target_words") or 0)
-                has_table = any(ln.lstrip().startswith("|") for ln in text.split("\n"))     # a table is code-written and must not be cut
-                if target and not has_table and _words(text) > 1.2 * target:                  # the page limit is hard: the models overrun their budgets
-                    text = method.clean_model_text(_shorten(text, int(1.1 * target)), title_l)
                 if title_l.startswith("background") and intro_text:
                     text = method.drop_repeats(intro_text, text)               # the Introduction already said it
             f.write_text(text, encoding="utf-8")

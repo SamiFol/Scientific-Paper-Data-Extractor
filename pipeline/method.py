@@ -210,6 +210,7 @@ MEM_OK = re.compile(r"(?i)\b(not|future|exclud|without|beyond|ignor|neither|nor|
 
 NOVELTY_RE = re.compile(r"(?i)\b(rather than (offering|providing|presenting) (a |an )?(novel|new)\b|not (a|an) (novel|new) (research )?(finding|result|contribution)|"
                         r"does not (offer|claim|provide) (a |any )?(novel|new)|lacks? (scientific )?novelty)")
+OWN_CITE_RE = re.compile(r"(?:\s*\[own:[^\]]+\])+")      # keys of the measurements made for the paper are not sources: no reference exists for them
 UNCITED_RE = re.compile(r"(?i)\b(often|commonly|widely|generally|typically|usually|frequently) (assumed|believed|thought|claimed|expected)\b")
 GAP_FIX = (re.compile(r"\b(?:yet )?there is (?:an |a )?(?:absence|lack) of (an? )?(?=(?:transparent|systematic|formal|constraint|decision))"), lambda m: ("yet " if m.group(0).startswith("yet") else "") + "we did not find " + (m.group(1) or ""))
 WORDS_FIX = [GAP_FIX, (re.compile(r"\bsignificantly (alters?|impacts?|affects?|changes?)\b"), lambda m: {"alter": "changes", "alters": "changes", "impact": "affects", "impacts": "affects",
@@ -222,6 +223,9 @@ def clean_model_text(text, where=""):
     'We plan to evaluate X' becomes 'Future work could evaluate X'; a sentence that states a hypothesis is dropped (the paper
     has none); in the abstract and the introduction a sentence that presents memory as something the model uses is dropped."""
     drop_mem = where.lower().startswith(("abstract", "00_abstract", "01_introduction", "introduction"))
+    text = re.sub(r"\s*[;,]\s*own:[^;,\]]+", "", text)                      # own:x inside a list of citations
+    text = re.sub(r"(?<=\[)own:[^;,\]]+\s*[;,]\s*", "", text)
+    text = OWN_CITE_RE.sub(" (measurements made for this paper)", text)
     out = []
     for line in text.split("\n"):
         if not line.strip() or line.lstrip().startswith(("|", "#", "```")):

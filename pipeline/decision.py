@@ -284,6 +284,7 @@ def from_sources(fise, papers_dir):
     extra = load_extra(fise, papers_dir)
     res["cross_dataset"] = compare_datasets(algs, extra, fips)
     res["tables"] = {"main": 1, "further": len(extra), "in_all": len(extra) + 1, "own_measured": sum(1 for e in extra if e["own"])}
+    res["violations_pooled"] = _pooled_violations(res, res["cross_dataset"])
     names = {a["name"] for a in algs}
     tabs = [ex["algs"] for ex in extra if names <= {a["name"] for a in ex["algs"]}]       # only tables that cover every algorithm are pooled
     if tabs:

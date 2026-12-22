@@ -134,3 +134,5 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
   call it unanimous, and report next to it the mean share, the minimum and the number of cells below 0.90 ("cells_below_090"), so that the variation is visible.
 - The table with only some of the algorithms (Cortex-M0+) is not part of the table swap or of the worst-case rule. Say so wherever you mention it, and never include it in an average.
 - The abstract or the discussion states that the measurements made for this paper come from a virtual machine and differ by up to "repeat_max_rel_diff_pct" percent between two runs on the same machine.
+- The measurements made for this paper have no reference: never write their key (for example [own:liboqs-0.17.0]) in square brackets. Write "the measurements made for this paper" or "our measurements with liboqs".
+- Keep the Introduction within its word budget (about 330 words): state the problem, the rule (a filter and a sort), the contributions and the roadmap, and leave the rest to the other sections.
