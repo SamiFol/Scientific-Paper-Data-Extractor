@@ -86,6 +86,9 @@ def _label_regex(label):
     return re.compile(r"[-\s]?".join(parts), re.I)
 
 
+ALG_NAME_RE = re.compile(r"(?i)\b(?:ML-KEM|ML-DSA|SLH-DSA|FALCON|HQC|Kyber|Dilithium|SPHINCS\+?|FrodoKEM|BIKE|McEliece)[-\s]?[\w-]*")
+
+
 def table_checks(prose, source_texts, window=160, lookup=None):
     """Row-level check: a number in a table row must stand within `window` characters after the row label
     (first cell) in a cited source (sheet or retrieved passage). Rows whose label is nowhere in the sources
@@ -101,9 +104,10 @@ def table_checks(prose, source_texts, window=160, lookup=None):
             label = re.sub(r"\[[^\]]*\]|[*_`]", "", cells[0]).strip()
             row_keys = ({k for m in CITE_RE.finditer(ln) for k in cite_parts(m.group(1))} & set(source_texts)) or block_keys
             rest = PAGE_RE.sub(" ", CITE_RE.sub(" ", " | ".join(cells[1:])))
+            rest = ALG_NAME_RE.sub(" ", rest)                  # 'ML-KEM-1024' is a name, its digits are not a measurement
             nums = list(numbers_in(rest))
-            if len(label) < 3 or not nums or not row_keys:
-                continue
+            if len(label) < 3 or not nums or not row_keys or re.fullmatch(r"[\d.,\s]+", label):
+                continue                                       # a row labelled by a number is a value of the model's grid, not a row of the source
             rx = _label_regex(label)
             def find(texts):
                 return [t[m.start():m.end() + window] for t in texts for m in rx.finditer(t)]

@@ -462,3 +462,13 @@ def test_locate_finds_a_sentence_whose_words_are_split_by_a_citation(tmp_path):
     a.write_text("These studies [A, 2020] provide essential data on memory constraints.", encoding="utf-8")
     b.write_text("These studies provide a different view.", encoding="utf-8")
     assert fixloop.locate("These studies provide essential data on memory constraints.", [a, b]) == a
+
+
+def test_table_check_ignores_grid_rows_and_digits_inside_algorithm_names():
+    src = {"[A, 2020]": ["The budget | 128 | is a memory size. ML-KEM-512 takes 12.6 KiB."]}
+    grid = "Table 4: RAM [A, 2020]\n\n| RAM budget | KEM L1+ |\n|---|---|\n| 128 | ML-KEM-1024 |\n"
+    bad, _ = lint.table_checks(grid, src)
+    assert not bad
+    real = "Table 4: sizes [A, 2020]\n\n| ML-KEM-512 | 99999 |\n"
+    bad, _ = lint.table_checks(real, src)
+    assert bad                                            # a wrong measurement next to a real source row is still caught
