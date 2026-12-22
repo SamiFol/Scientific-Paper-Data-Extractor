@@ -10,5 +10,14 @@
  "min_seconds": 1.0,
  "min_runs": 10,
  "message_bytes": 1024,
- "repeat_max_rel_diff_pct": 49.9
+ "repeat_max_rel_diff_pct": 49.9,
+ "x25519": {
+  "name": "X25519",
+  "pk_bytes": 32,
+  "keygen_ms": 0.0451,
+  "derive_ms": 0.0483,
+  "runs": 2,
+  "repeat_max_rel_diff_pct": 4.4,
+  "note": "larger median of two runs (keygen 0.0432 and 0.0451 ms, derive 0.0482 and 0.0483 ms), EVP API with context creation, same machine and build as the other rows"
+ }
 }

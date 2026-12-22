@@ -403,3 +403,16 @@ def test_budget_sensitivity_counts_cells_near_a_threshold():
     r = decision.budget_sensitivity(algs, 0.2)
     assert r["cells"] > 0 and r["any_changes"] <= r["cells"] and r["any_changes"] >= max(r["tighter_changes"], r["looser_changes"])
     assert decision.budget_sensitivity(algs, 0.0)["any_changes"] == 0                    # no change of a budget, no change of the choice
+
+
+def test_hybrid_x25519_adds_bytes_and_time_and_counts_cells():
+    rows = [("ML-KEM-512", 1, 0.03, 0.02, 0.03, 800, 768), ("ML-KEM-768", 3, 0.05, 0.03, 0.04, 1184, 1088), ("ML-DSA-44", 2, 0.2, 0.1, 0.1, 1312, 2420)]
+    algs = decision.algorithms(rows)
+    x = {"pk_bytes": 32, "keygen_ms": 0.04, "derive_ms": 0.05}
+    extra = [{"own": True, "cite_key": "own:t", "algs": algs, "meta": {"x25519": x}}]
+    h = decision.hybrid_x25519(algs, extra)
+    assert h["add_bytes"] == 64 and abs(h["add_ms"] - 0.14) < 1e-9
+    assert [r["name"] for r in h["rows"]] == ["ML-KEM-512", "ML-KEM-768"]               # signatures are not hybridised
+    assert h["rows"][0]["bytes_hybrid"] == 1568 + 64 and h["rows"][0]["ms_ratio"] == round((0.05 + 0.14) / 0.05, 2)
+    assert 0 <= h["cells_lost_bytes"] <= h["cells_with_ml_kem"]
+    assert decision.hybrid_x25519(algs, [dict(extra[0], meta={})]) is None            # no X25519 measurement, no hybrid analysis

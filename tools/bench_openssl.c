@@ -57,6 +57,21 @@ int main(int argc, char **argv) {
 	double min_s = argc > 1 ? atof(argv[1]) : 0.5;
 	const char *key = argc > 2 ? argv[2] : "own:openssl";
 	const char *only = argc > 3 ? argv[3] : "";
+	if (!strcmp(only, "X25519")) {          /* classical part of a hybrid key exchange: key generation and one derivation (EVP, context creation timed) */
+		EVP_PKEY *ka = EVP_PKEY_Q_keygen(NULL, NULL, "X25519"), *kb = EVP_PKEY_Q_keygen(NULL, NULL, "X25519");
+		CHECK(ka && kb);
+		unsigned char s1[32], s2[32];
+		size_t l1 = sizeof s1, l2 = sizeof s2, plen = pk_len(ka);
+		stat_t g, d;
+		RUN(g, { EVP_PKEY *t = EVP_PKEY_Q_keygen(NULL, NULL, "X25519"); CHECK(t); EVP_PKEY_free(t); });
+		RUN(d, { EVP_PKEY_CTX *c = EVP_PKEY_CTX_new_from_pkey(NULL, ka, NULL); l1 = sizeof s1;
+		         CHECK(EVP_PKEY_derive_init(c) > 0 && EVP_PKEY_derive_set_peer(c, kb) > 0 && EVP_PKEY_derive(c, s1, &l1) > 0); EVP_PKEY_CTX_free(c); });
+		EVP_PKEY_CTX *c2 = EVP_PKEY_CTX_new_from_pkey(NULL, kb, NULL);
+		CHECK(EVP_PKEY_derive_init(c2) > 0 && EVP_PKEY_derive_set_peer(c2, ka) > 0 && EVP_PKEY_derive(c2, s2, &l2) > 0);
+		CHECK(l1 == l2 && !memcmp(s1, s2, l1));
+		printf("{\"name\": \"X25519\", \"pk_bytes\": %zu, \"keygen_ms\": %.4f, \"derive_ms\": %.4f, \"runs_keygen\": %d, \"runs_derive\": %d}\n", plen, g.med, d.med, g.n, d.n);
+		return 0;
+	}
 	int do_kem = !*only || !strcmp(only, "KEM"), do_sig = !*only || !strcmp(only, "SIG");
 	if (do_kem) {
 		printf("cite_key,page,name,level,keygen_ms,op1_ms,op2_ms,pk_bytes,size_bytes\n");

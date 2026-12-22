@@ -138,3 +138,5 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
 - If RESULTS contain "budget_sensitivity", the discussion may say how many cells are near a threshold; do not call the model "robust" for it.
 - The measurements made for this paper have no reference: never write their key (for example [own:liboqs-0.17.0]) in square brackets. Write "the measurements made for this paper" or "our measurements with liboqs".
 - Keep the Introduction within its word budget (about 330 words): state the problem, the rule (a filter and a sort), the contributions and the roadmap, and leave the rest to the other sections.
+
+- If RESULTS contain "hybrid", the Discussion may state in one sentence the added bytes ("add_bytes") and the ratio of the time ("ms_ratio" of the rows, measured with X25519 on the machine of the authors); do not call a hybrid "secure" or "recommended".

@@ -209,6 +209,36 @@ def budget_sensitivity(algs, factor=0.2):
     return out
 
 
+def hybrid_x25519(algs, extra):
+    """Cost of combining each ML-KEM with X25519 (concatenation of the two public keys and the two ciphertexts, as in hybrid key exchange for TLS).
+    Bytes: + 2 x 32. Time of a KEM operation pair: + key generation + 2 derivations of X25519 (the encapsulating side generates a key and derives, the
+    other side derives). The X25519 times are measured by the authors with the same program and on the same machine as the OpenSSL table of ML-KEM, so
+    the time ratio is computed within that table; the main table gives the bytes. The level is that of the ML-KEM part. None when no X25519 was measured."""
+    ref = next((e for e in extra if e["own"] and (e.get("meta") or {}).get("x25519")), None)
+    if not ref:
+        return None
+    x = ref["meta"]["x25519"]
+    add_b = 2 * int(x["pk_bytes"])
+    add_ms = float(x["keygen_ms"]) + 2 * float(x["derive_ms"])
+    rows = []
+    for a in ref["algs"]:
+        if a["family"] != "ML-KEM":
+            continue
+        m = next((b for b in algs if b["name"] == a["name"]), None)
+        rows.append({"name": a["name"], "level": a["level"], "bytes": m["bytes"] if m else a["bytes"], "bytes_hybrid": (m["bytes"] if m else a["bytes"]) + add_b,
+                     "bytes_pct": round(100 * add_b / (m["bytes"] if m else a["bytes"]), 1), "ms": round(a["op_ms"], 4), "ms_hybrid": round(a["op_ms"] + add_ms, 4),
+                     "ms_ratio": round((a["op_ms"] + add_ms) / a["op_ms"], 2)})
+    pure = [a for a in algs if a["family"] == "ML-KEM"]
+    hyb = [dict(a, bytes=a["bytes"] + add_b) for a in pure]
+    cells = lost = 0
+    for lv, b, t in product(LEVELS, BYTES_GRID, MS_GRID):
+        if feasible(pure, "KEM", lv, b, t):
+            cells += 1
+            lost += not feasible(hyb, "KEM", lv, b, t)
+    return {"x25519": {"pk_bytes": int(x["pk_bytes"]), "keygen_ms": float(x["keygen_ms"]), "derive_ms": float(x["derive_ms"])}, "add_bytes": add_b,
+            "add_ms": round(add_ms, 4), "rows": rows, "cells_with_ml_kem": cells, "cells_lost_bytes": lost, "source_table": ref["cite_key"]}
+
+
 def thresholds(algs):
     """Per kind and level: the smallest bytes, the smallest op_ms and the smallest keygen any algorithm reaches."""
     out = {}
@@ -303,6 +333,9 @@ def from_sources(fise, papers_dir):
     res["cross_dataset"] = compare_datasets(algs, extra, fips)
     res["tables"] = {"main": 1, "further": len(extra), "in_all": len(extra) + 1, "own_measured": sum(1 for e in extra if e["own"])}
     res["violations_pooled"] = _pooled_violations(res, res["cross_dataset"])
+    hy = hybrid_x25519(algs, extra)
+    if hy:
+        res["hybrid"] = hy
     names = {a["name"] for a in algs}
     tabs = [ex["algs"] for ex in extra if names <= {a["name"] for a in ex["algs"]}]       # only tables that cover every algorithm are pooled
     if tabs:
@@ -713,6 +746,18 @@ def sections(res, noun="paper", first_table=4):
             + f"Time-first chooses the same pair as bytes-first in {same_tf} of the {2 * len(hs)} configurations. "
             "The chain depth changes the number of bytes but does not change the pair on these figures.", "",
             f"Table {th}: Smallest handshake pair per level and chain depth, computed by the model", "", *hs_rows, ""]
+
+    hy = res.get("hybrid")
+    if hy:
+        hr = hy["rows"]
+        hs_text += [
+            f"Hybrid key exchange. A hybrid combines each ML-KEM with X25519. Concatenating the two public keys and the two ciphertexts adds {hy['add_bytes']} bytes, "
+            f"{min(r['bytes_pct'] for r in hr)} % to {max(r['bytes_pct'] for r in hr)} % of the bytes of ML-KEM in the main table. "
+            f"We measured X25519 with the program of the OpenSSL table (key generation {hy['x25519']['keygen_ms']} ms, one derivation {hy['x25519']['derive_ms']} ms; "
+            f"two runs, measurements made for this paper). A key generation and two derivations add {hy['add_ms']} ms to a pair of encapsulation and decapsulation, "
+            f"which multiplies the time of that pair in the same table by {min(r['ms_ratio'] for r in hr)} to {max(r['ms_ratio'] for r in hr)}. "
+            f"Under the byte budgets of the grid, the 64 additional bytes remove the feasible ML-KEM choice in {hy['cells_lost_bytes']} of the {hy['cells_with_ml_kem']} cells that have one. "
+            "The X25519 part adds no post-quantum level: the level of a hybrid is that of its ML-KEM.", ""]
 
     ev = [
         "## Evaluation", "",

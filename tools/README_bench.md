@@ -43,3 +43,8 @@ gcc -O2 -o bench_ossl ../tools/bench_openssl.c -Iinclude -L. -lcrypto -ldl -pthr
 ```
 
 Copy the CSV to `papers/perf_data/own_openssl.csv` and describe the build in `own_openssl.json` (library, version, commit, cpu, os, compiler, flags, date, min_seconds, min_runs, message_bytes, repeat_max_rel_diff_pct).
+
+### X25519 (classical part of a hybrid)
+`./bench_ossl 1.0 own:openssl-3.5.4 X25519` prints one JSON line (key generation and one derivation of X25519, EVP API, context creation timed). The two runs of 2026-12-22 gave
+keygen 0.0432 and 0.0451 ms and derivation 0.0482 and 0.0483 ms; the larger medians are stored under `"x25519"` in `papers/perf_data/own_openssl.json`, and `decision.hybrid_x25519`
+computes from them the cost of ML-KEM + X25519 (bytes +64, time + keygen + 2 derivations). No other number is assumed.
