@@ -316,7 +316,7 @@ def test_own_measurements_need_metadata_and_report_size_differences(tmp_path):
     prim = decision.algorithms(rows, {"203", "204"})
     c = decision.compare_datasets(prim, ex, {"203", "204"})[0]
     got = {(x["name"], x["field"], x["main"], x["other"]) for x in c["size_diffs"]}
-    assert got == {("ML-KEM-512", "ciphertext", 768, 770), ("FALCON-512", "signature", 666, 752), ("ML-DSA-44", "level", 1, 2)}
+    assert got == {("ML-KEM-512", "ciphertext", 768, 770), ("FALCON-512", "signature", 666, 752)}      # ML-DSA-44: the model uses category 2 of FIPS 204 in both tables
     assert c["own"] and c["handshake"]["total"] == 6
 
 
@@ -433,3 +433,21 @@ def test_ram_selection_respects_budget_and_ignores_algorithms_without_ram_data(t
     assert m["rows"]["ML-KEM-512"]["total_ram_kib"] == 12.6
     with __import__("pytest").raises(ValueError):
         decision.load_memory([{"cite_key": "[Y]"}], str(tmp_path))                      # the source must be in the sheets
+
+
+def test_standard_category_replaces_the_level_of_the_source_and_keeps_it():
+    a = decision.algorithms([("ML-DSA-44", "1", "1", "1", "1", "1312", "2420"), ("FALCON-512", "1", "1", "1", "1", "897", "666")])
+    d = {x["name"]: x for x in a}
+    assert d["ML-DSA-44"]["level"] == 2 and d["ML-DSA-44"]["level_source"] == 1       # FIPS 204: category 2
+    assert d["FALCON-512"]["level"] == 1 and d["FALCON-512"]["level_source"] == 1     # FN-DSA is not a published FIPS: the source value stays
+
+
+def test_cut_foreign_sections_removes_a_whole_paper_written_into_one_section():
+    from pipeline import method
+    t = "## Introduction\n\nText one.\n\n### Sub\n\nKeep.\n\n## Background\n\nRepeated.\n\n## Conclusion\n\nMore."
+    assert method.cut_foreign_sections(t).strip() == "Text one.\n\n### Sub\n\nKeep."
+
+
+def test_budget_sensitivity_reports_budget_type_and_algorithms():
+    r = decision.budget_sensitivity(_toy(), 0.2)
+    assert r["by_bytes"] + r["by_time"] >= r["any_changes"] and sum(r["changed_choices"].values()) == r["any_changes"]

@@ -41,6 +41,12 @@ def _num(s):
     return float(str(s).replace(",", ""))
 
 
+# Security category the standards assign (FIPS 203 Table 2, FIPS 204 Table 1, FIPS 205 Table 2). A source may list another level (the main table lists
+# ML-DSA-44 as level 1; FIPS 204 gives category 2); the model uses the category of the standard and keeps the value of the source in "level_source".
+STANDARD_CATEGORY = {"ML-KEM-512": 1, "ML-KEM-768": 3, "ML-KEM-1024": 5, "ML-DSA-44": 2, "ML-DSA-65": 3, "ML-DSA-87": 5,
+                     "SLH-DSA-128s": 1, "SLH-DSA-128f": 1, "SLH-DSA-192s": 3, "SLH-DSA-192f": 3, "SLH-DSA-256s": 5, "SLH-DSA-256f": 5}
+
+
 def algorithms(rows, fips_present=()):
     """rows: tuples (name, level, keygen, op1, op2, pk, size) as parsed from the source table (strings)."""
     out = []
@@ -48,7 +54,7 @@ def algorithms(rows, fips_present=()):
         fam = "SLH-DSA" if name.startswith("SLH-DSA") else "ML-KEM" if name.startswith("ML-KEM") else \
               "ML-DSA" if name.startswith("ML-DSA") else "FALCON" if name.startswith("FALCON") else "HQC"
         out.append({"name": name, "family": fam, "kind": "KEM" if name.startswith(KEM_PREFIX) else "SIG",
-                    "level": int(lv), "keygen_ms": _num(kg), "op1_ms": _num(o1), "op2_ms": _num(o2),
+                    "level": STANDARD_CATEGORY.get(name, int(lv)), "level_source": int(lv), "keygen_ms": _num(kg), "op1_ms": _num(o1), "op2_ms": _num(o2),
                     "pk_bytes": int(_num(pk)), "size_bytes": int(_num(size)),
                     "bytes": int(_num(pk)) + int(_num(size)), "op_ms": round(_num(o1) + _num(o2), 6),
                     "fips": FIPS_OF.get(fam) if FIPS_OF.get(fam) in fips_present else None})
@@ -194,18 +200,27 @@ def stability(algs, draws, kind, level, max_bytes, max_ms, need_fips, chosen):
 def budget_sensitivity(algs, factor=0.2):
     """How close the grid cells are to a threshold: every budget of every cell that has a choice is changed on its own by +-factor (a budget
     of the grid is at most about 2.5 times its neighbour, so a change of 20 % only matters near a threshold). Counted: cells in which the choice
-    changes or disappears when one budget becomes smaller (tighter), and cells in which it changes when one budget becomes larger (looser)."""
-    out = {"factor": factor, "cells": 0, "tighter_changes": 0, "looser_changes": 0, "any_changes": 0}
+    changes or disappears when one budget becomes smaller (tighter), and cells in which it changes when one budget becomes larger (looser);
+    the cells that change, by the budget whose change does it (bytes or time) and by the algorithm chosen before the change."""
+    out = {"factor": factor, "cells": 0, "tighter_changes": 0, "looser_changes": 0, "any_changes": 0, "by_bytes": 0, "by_time": 0, "changed_choices": {}}
     for kind, lv, b, t in product(("KEM", "SIG"), LEVELS, BYTES_GRID, MS_GRID):
         c = pick(feasible(algs, kind, lv, b, t))
         if not c:
             continue
-        tight = any(pick(feasible(algs, kind, lv, bb, tt)) != c for bb, tt in ((b * (1 - factor), t), (b, t * (1 - factor))))
-        loose = any(pick(feasible(algs, kind, lv, bb, tt)) != c for bb, tt in ((b * (1 + factor), t), (b, t * (1 + factor))))
+        ch = lambda bb, tt: pick(feasible(algs, kind, lv, bb, tt)) != c
+        tight = any(ch(*x) for x in ((b * (1 - factor), t), (b, t * (1 - factor))))
+        loose = any(ch(*x) for x in ((b * (1 + factor), t), (b, t * (1 + factor))))
+        by_b = ch(b * (1 - factor), t) or ch(b * (1 + factor), t)
+        by_t = ch(b, t * (1 - factor)) or ch(b, t * (1 + factor))
         out["cells"] += 1
         out["tighter_changes"] += tight
         out["looser_changes"] += loose
         out["any_changes"] += tight or loose
+        out["by_bytes"] += by_b
+        out["by_time"] += by_t
+        if tight or loose:
+            out["changed_choices"][c] = out["changed_choices"].get(c, 0) + 1
+    out["changed_choices"] = dict(sorted(out["changed_choices"].items()))
     return out
 
 
@@ -383,6 +398,8 @@ def from_sources(fise, papers_dir):
     res["violations_pooled"] = _pooled_violations(res, res["cross_dataset"])
     hy = hybrid_x25519(algs, extra)
     if hy:
+        hq = [100 * hy["add_bytes"] / r["bytes"] for r in res["handshake"] if r["bytes"] and r["depth"] in (DEPTHS[0], DEPTHS[-1])]
+        hy["handshake_extra_pct"] = {"min": round(min(hq), 1), "max": round(max(hq), 1)} if hq else None
         res["hybrid"] = hy
     mem = load_memory(fise, papers_dir)
     if mem:
@@ -738,10 +755,13 @@ def sections(res, noun="paper", first_table=4):
     fipsdef = ("The flag is true for " + (", ".join(cov) if cov else "no algorithm") + ", which are covered by FIPS 203, 204 or 205 among the reviewed sources, and false for "
                + (", ".join(nof) if nof else "no algorithm") + ". The flag records only this coverage by the standards. It does not say that an implementation "
                "has been validated or that a deployment is authorized, and it is not an assessment of regulatory approval.")
+    lvl_diff = [a for a in res["algorithms"] if a.get("level_source") not in (None, a["level"])]
+    lvl_note = (" The main table lists " + ", ".join(f"{a['name']} as level {a['level_source']}" for a in lvl_diff) + "; the standards give category "
+                + ", ".join(f"{a['level']} for {a['name']}" for a in lvl_diff) + ", which the model uses (this changes no choice at the minimum levels of the grid).") if lvl_diff else ""
     formal = [
         "### Formal definition", "",
         "Let A be the set of algorithms of one kind (key encapsulation or signature). Each algorithm a has a NIST level "
-        "level(a), a size b(a) in bytes, an operation time t(a) in milliseconds and a flag fips(a). " + fipsdef + " A deployment is a tuple "
+        "level(a), a size b(a) in bytes, an operation time t(a) in milliseconds and a flag fips(a). " + fipsdef + lvl_note + " A deployment is a tuple "
         "(L, B, T, F) of a minimum level, a byte budget, a time budget and a Boolean F that switches the FIPS requirement on. "
         "The feasible set is S = { a in A : level(a) >= L, b(a) <= B, t(a) <= T, and fips(a) if F }. If S is empty there is no choice. "
         "Otherwise the rule returns the element of S with the smallest pair (b(a), t(a)) in lexicographic order, ties broken by name.", "",
@@ -801,14 +821,16 @@ def sections(res, noun="paper", first_table=4):
     hy = res.get("hybrid")
     if hy:
         hr = hy["rows"]
+        hp = hy.get("handshake_extra_pct")
         hs_text += [
             f"Hybrid key exchange. A hybrid combines each ML-KEM with X25519. Concatenating the two public keys and the two ciphertexts adds {hy['add_bytes']} bytes, "
-            f"{min(r['bytes_pct'] for r in hr)} % to {max(r['bytes_pct'] for r in hr)} % of the bytes of ML-KEM in the main table. "
+            f"{min(r['bytes_pct'] for r in hr)} % to {max(r['bytes_pct'] for r in hr)} % of the bytes of ML-KEM in the main table"
+            + (f", and {hp['min']} % to {hp['max']} % of the bytes of the smallest handshake pair at chain depth {DEPTHS[0]} and {DEPTHS[-1]}" if hp else "") + ". "
             f"We measured X25519 with the program of the OpenSSL table (key generation {hy['x25519']['keygen_ms']} ms, one derivation {hy['x25519']['derive_ms']} ms; "
-            f"two runs, measurements made for this paper). A key generation and two derivations add {hy['add_ms']} ms to a pair of encapsulation and decapsulation, "
-            f"which multiplies the time of that pair in the same table by {min(r['ms_ratio'] for r in hr)} to {max(r['ms_ratio'] for r in hr)}. "
-            f"Under the byte budgets of the grid, the 64 additional bytes remove the feasible ML-KEM choice in {hy['cells_lost_bytes']} of the {hy['cells_with_ml_kem']} cells that have one. "
-            "The X25519 part adds no post-quantum level: the level of a hybrid is that of its ML-KEM.", ""]
+            f"two runs). As for ML-KEM, the key generation of the receiver is not counted: one key generation of the encapsulating side and two derivations add {hy['add_ms']} ms, "
+            f"which multiplies the time of the pair in the OpenSSL table (one machine) by {min(r['ms_ratio'] for r in hr)} to {max(r['ms_ratio'] for r in hr)}; the main table comes from another machine and is not combined with it. "
+            f"Under the byte budgets of the grid, the {hy['add_bytes']} additional bytes remove the feasible ML-KEM choice in {hy['cells_lost_bytes']} of the {hy['cells_with_ml_kem']} cells that have one. "
+            "The level of a hybrid is that of its ML-KEM.", ""]
 
     ev = [
         "## Evaluation", "",
@@ -818,7 +840,8 @@ def sections(res, noun="paper", first_table=4):
         "Figure 1 shows the selected algorithm in every cell.", "", grid_figure(res), "",
         f"The complete grid and the further tables are supplementary material (decision_grid.csv, extra_tables.csv). {_never(res['never_selected'])} "
         f"A change of one budget by {int(res['budget_sensitivity']['factor'] * 100)} % changes the choice in {res['budget_sensitivity']['any_changes']} of {res['budget_sensitivity']['cells']} cells "
-        f"({res['budget_sensitivity']['tighter_changes']} when it is tightened, {res['budget_sensitivity']['looser_changes']} when it is loosened), so most cells are not close to a threshold. Of the {fe['feasible_without_fips']} cells that have a feasible algorithm without the FIPS requirement, the requirement leaves the choice unchanged in {fe['choice_same']}, changes it in {fe['choice_changed']} "
+        f"({res['budget_sensitivity']['tighter_changes']} when it is tightened, {res['budget_sensitivity']['looser_changes']} when it is loosened); the change of the byte budget does this in {res['budget_sensitivity']['by_bytes']} cells and the change of the time budget in {res['budget_sensitivity']['by_time']}, "
+        f"and the algorithms concerned are {', '.join(f'{k} ({v})' for k, v in res['budget_sensitivity']['changed_choices'].items())}. Most cells are therefore not close to a threshold. Of the {fe['feasible_without_fips']} cells that have a feasible algorithm without the FIPS requirement, the requirement leaves the choice unchanged in {fe['choice_same']}, changes it in {fe['choice_changed']} "
         f"and leaves none in {fe['became_infeasible']}. Among the reviewed sources, no FIPS covers {', '.join(nofips) or 'none of the algorithms'}; this describes the reviewed set only.", "",
         "### Selection in four example profiles", "",
         f"Table {t2} applies the rule to four illustrative profiles, with and without the FIPS requirement. "
@@ -836,7 +859,8 @@ def sections(res, noun="paper", first_table=4):
             continue
         m = c["meta"]
         first = not own_par
-        rep_ = (f"Two runs on the same machine differ by at most {m['repeat_max_rel_diff_pct']} % for the median of an operation. " if m.get("repeat_max_rel_diff_pct") is not None else "")
+        rep_ = (f"Two runs on the same machine differ by at most {m['repeat_max_rel_diff_pct']} %, computed per operation as the difference of the two medians divided by the smaller one; this is not a coefficient of variation. "
+                f"CPU frequency scaling and other workloads of the host were not controlled and the machine was not restarted between the runs. " if m.get("repeat_max_rel_diff_pct") is not None else "")
         if first:
             own_par += ["Measurements for this paper: " + f"{m['library']} {m['version']} ({str(m['commit'])[:40]}) was built with {m['compiler']} ({m['flags']}) and run in one thread on {m['cpu']} ({m['os']}). "
                         f"Each operation ran for at least {_fmt(m['min_seconds'])} s and at least {m['min_runs']} runs after a warm-up; the table gives the median; signatures cover a message of {m['message_bytes']:,} bytes; sizes are those the library reports. "
@@ -918,8 +942,8 @@ def sections(res, noun="paper", first_table=4):
         tr = mm["total_ram_kib"]
         ev += ["### RAM budget", "",
                f"The main table has no memory column. A source that reports the total RAM of {mm['algorithms_with_ram']} of the {mm['algorithms']} algorithms ({mm['cite_key'].strip('[]')}, p. {mm['page']}) allows a further constraint: "
-               f"the total RAM, that is the peak stack plus the buffers of keys and ciphertext or signature, must not exceed a budget. It was measured for reference C on a Cortex-M0+ (RP2040) "
-               f"and is an upper bound for optimised code. It ranges from {min(tr.values())} KiB (ML-KEM-512) to {max(tr.values())} KiB (ML-DSA-87). "
+               f"the total RAM, that is the peak stack of the cryptographic call (stack painting) plus the buffers of keys and ciphertext or signature, must not exceed a budget. "
+               f"It excludes the interrupt stack, the runtime, the C library and the application. It was measured for reference C on a Cortex-M0+ (RP2040); optimised implementations were not measured. It ranges from {min(tr.values())} KiB (ML-KEM-512) to {max(tr.values())} KiB (ML-DSA-87). "
                f"Table {tm} gives the choice of the model (fewest bytes, then time) under a RAM budget alone, without budgets on bytes and time. "
                f"An algorithm without a RAM figure ({', '.join(mm['without_ram_data'])}) cannot be chosen, because its memory is unknown, not zero.", "",
                f"Table {tm}: Choice under a RAM budget, computed by the model from the RAM figures of {mm['cite_key'].strip('[]')}", "", *mrows, ""]

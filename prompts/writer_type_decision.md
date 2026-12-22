@@ -140,3 +140,24 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
 - Keep the Introduction within its word budget (about 330 words): state the problem, the rule (a filter and a sort), the contributions and the roadmap, and leave the rest to the other sections.
 
 - If RESULTS contain "hybrid", the Discussion may state in one sentence the added bytes ("add_bytes") and the ratio of the time ("ms_ratio" of the rows, measured with X25519 on the machine of the authors); do not call a hybrid "secure" or "recommended".
+
+Wording rules from the last review (they apply to every section written by the model):
+- Name the statistic: "mean cross-table agreement share" (never "mean share of unanimous choices"). Say each time that it is computed over the further tables
+  that contain all algorithms of the main table ("empirical" "further_tables" of them, with "cells" cells), and that the other tables (the Cortex-M0+ table and any
+  table with fewer algorithms) are compared separately and are not part of it. The cells where every table agrees are "cells_unanimous"; give the lowest share ("min").
+  For the worst-case rule give the numbers of "empirical" "worst_case" ("same", "changed", "infeasible" of "cells"), never the unanimous count.
+- Two runs on the same machine "differ by up to X %" (RESULTS "repeat_max_rel_diff_pct", difference of the two medians divided by the smaller); this is not a
+  coefficient of variation. Call the measurements made for this paper "exploratory, implementation-specific measurements" and a "second set of figures", never a
+  "consistent relative baseline" or a reference.
+- Say "ML-KEM is chosen for the key encapsulation cells, FALCON for the signature cells without the FIPS requirement and ML-DSA only with it", as RESULTS "grid_wins" and
+  "grid_wins_fips" show; never that ML-KEM and ML-DSA "dominate" the feasible set.
+- The agreement of the four strategies is a property of the evaluated table (the chosen algorithm dominates the others), not evidence that the decision model is correct or
+  that the strategies are equivalent; do not list it as a contribution.
+- Do not write "formal, rule-based decision model" as if it were a new optimisation method. The contributions are: a reproducible constraint-based screening rule for PQC parameter
+  sets, a scenario-grid evaluation of how byte, time and standardisation requirements change the choice, and a comparison of what several performance tables (published and measured) do
+  to those choices. Say that deployment decisions still need a test on the target implementation and hardware.
+- FIPS terminology: "specified in a published FIPS" (FIPS 203, 204, 205) is not "validated implementation" and not "authorised deployment"; FN-DSA and HQC are selected for standardisation and not yet
+  specified in a published FIPS in the reviewed sources. The Boolean flag means only the first of these.
+- ML-DSA-44 has NIST security category 2 in FIPS 204; the model uses it (RESULTS "level_source" keeps what the main table lists). Never write that ML-DSA-44 is level 1.
+- For the hybrid of RESULTS "hybrid": the time ratio is computed within the OpenSSL table on one machine; never combine it with the times of the main table.
+

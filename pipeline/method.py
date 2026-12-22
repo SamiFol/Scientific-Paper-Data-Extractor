@@ -218,11 +218,31 @@ WORDS_FIX = [GAP_FIX, (re.compile(r"\bsignificantly (alters?|impacts?|affects?|c
              (re.compile(r"\b(?:[Hh]ighly|[Cc]onsistently|[Ss]ignificantly) ([a-z])"), lambda m: m.group(0)[0].isupper() and m.group(1).upper() or m.group(1))]
 
 
+HEAD12_RE = re.compile(r"^\s{0,3}#{1,2}\s+\S")
+
+
+def cut_foreign_sections(text):
+    """A model sometimes writes the whole paper inside one section (an Introduction followed by '## Background', '## Discussion', '## Conclusion').
+    The code writes the headings of the paper, so a level-1 or level-2 heading inside a section's text, and everything after it, is removed
+    (a heading on the very first line is only dropped). Level-3 headings are kept."""
+    out, started = [], False
+    for line in text.split("\n"):
+        if HEAD12_RE.match(line):
+            if started:
+                break
+            continue
+        if line.strip():
+            started = True
+        out.append(line)
+    return "\n".join(out)
+
+
 def clean_model_text(text, where=""):
     """Decision paper: deterministic repair of the three things the models keep writing although the prompts forbid them.
     'We plan to evaluate X' becomes 'Future work could evaluate X'; a sentence that states a hypothesis is dropped (the paper
     has none); in the abstract and the introduction a sentence that presents memory as something the model uses is dropped."""
     drop_mem = where.lower().startswith(("abstract", "00_abstract", "01_introduction", "introduction"))
+    text = cut_foreign_sections(text)
     text = re.sub(r"\s*[;,]\s*own:[^;,\]]+", "", text)                      # own:x inside a list of citations
     text = re.sub(r"(?<=\[)own:[^;,\]]+\s*[;,]\s*", "", text)
     text = OWN_CITE_RE.sub(" (measurements made for this paper)", text)
