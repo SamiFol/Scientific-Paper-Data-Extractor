@@ -27,3 +27,19 @@ Run it on your own machine to replace the numbers delivered here (they come from
 `run2_*` is a second run of the same program. The largest difference between the medians of the two runs is 33.4 % (SLH-DSA-128s key generation, which has only about 10 runs of 0.15 s);
 a virtual machine on a laptop has no fixed clock, so differences of this size are plausible. Falcon: the library reports the maximum signature size (752 and 1,462 bytes); real signatures are shorter.
 HQC: sizes follow the library's version of the specification.
+
+## Second implementation: OpenSSL 3.5 (`bench_openssl.c`)
+
+OpenSSL 3.5 provides ML-KEM, ML-DSA and SLH-DSA (no HQC, no FALCON), so this table is partial and is compared with the main table but not pooled.
+Same method as above (single thread, at least 1 s and 10 runs per operation, median, message of 1,024 bytes). The timing of every operation includes the creation of
+the EVP context. The NIST categories are the ones the standards assign (they are written in the program, not measured).
+
+```
+curl -LO https://github.com/openssl/openssl/releases/download/openssl-3.5.4/openssl-3.5.4.tar.gz && tar xzf openssl-3.5.4.tar.gz && cd openssl-3.5.4
+./Configure no-shared no-tests no-docs -O3 && make -j4 build_libs
+gcc -O2 -o bench_ossl ../tools/bench_openssl.c -Iinclude -L. -lcrypto -ldl -pthread
+./bench_ossl 1.0 own:openssl-3.5.4 KEM  > run.csv   2> detail_kem.csv
+./bench_ossl 1.0 own:openssl-3.5.4 SIG  | tail -n +1 >> run.csv   # the SIG part prints no header
+```
+
+Copy the CSV to `papers/perf_data/own_openssl.csv` and describe the build in `own_openssl.json` (library, version, commit, cpu, os, compiler, flags, date, min_seconds, min_runs, message_bytes, repeat_max_rel_diff_pct).

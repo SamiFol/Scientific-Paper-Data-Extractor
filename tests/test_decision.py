@@ -352,7 +352,8 @@ def test_grid_figure_is_self_contained_tikz_and_text_has_no_stale_claims():
     assert fig.count("\\c{") <= res["grid_size"]
     res["cross_dataset"] = [{"own": True, "meta": dict(zip(decision.OWN_META, ["liboqs", "0.17.0", "abcdef0123456789", "cpu", "os", "gcc", "-O3", "2026", 1.0, 10, 1024])), "cite_key": "own:x", "page": "", "algorithms": 3, "common": 3, "cells_both_feasible": 1,
                              "cells_both_feasible_fips": 0, "same_choice": 1, "same_choice_fips": 0, "feasible_only_primary": 0, "feasible_only_extra": 0,
-                             "size_diffs": [], "rank_corr": {}, "op_time_ratios": {}}]
+                             "size_diffs": [], "rank_corr": {}, "op_time_ratios": {}, "partial": False,
+                             "violations": {"cells": 4, "violated": 1, "time": 1, "bytes": 0, "level": 0}}]
     model, ev = decision.sections(res)
     assert "No timing was measured" not in model and "comparison of tables" in model and "Figure 1" in ev and "```tikz" in ev
 
@@ -374,3 +375,14 @@ def test_long_author_lists_are_shortened_in_the_submitted_bib():
     few = "@misc{b2020,\n  title = {T},\n  author = {A B and C D},\n  year = {2020}\n}\n"
     tex, bib, dropped, _ = ex.prune_bib(r"\cite{a2020,b2020}", many + "\n" + few)
     assert "N0 X and N1 X and N2 X and others" in bib and "N3 X" not in bib and "A B and C D" in bib and dropped == 0
+
+
+def test_violations_deploy_the_main_choice_with_the_figures_of_another_table():
+    main = _toy()
+    slow = [dict(a, op_ms=a["op_ms"] * 1000) for a in main]
+    v = decision.violations(main, slow)
+    assert v["cells"] > 0 and v["violated"] == v["time"] > 0 and v["bytes"] == 0 and v["level"] == 0
+    same = decision.violations(main, main)
+    assert same["violated"] == 0 and same["cells"] == v["cells"]
+    small = [dict(a, level=0) for a in main]
+    assert decision.violations(main, small)["level"] > 0

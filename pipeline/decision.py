@@ -421,6 +421,25 @@ def spearman(xs, ys):
     return None if not sx or not sy else round(sum((a - mx) * (b - my) for a, b in zip(rx, ry)) / (sx * sy), 3)
 
 
+def violations(primary, other):
+    """Deploy the choice of the main table with the figures of another table: in how many grid cells does the chosen algorithm exceed a
+    budget (time, bytes) or fall below the level? Only cells whose choice has a row in the other table are counted. A cell can break several
+    budgets, so the causes can add up to more than the number of violated cells."""
+    o = {a["name"]: a for a in other}
+    out = {"cells": 0, "violated": 0, "time": 0, "bytes": 0, "level": 0}
+    for kind, lv, b, t in product(("KEM", "SIG"), LEVELS, BYTES_GRID, MS_GRID):
+        c = pick(feasible(primary, kind, lv, b, t))
+        if not c or c not in o:
+            continue
+        r = o[c]
+        bad = {"time": r["op_ms"] > t, "bytes": r["bytes"] > b, "level": r["level"] < lv}
+        out["cells"] += 1
+        out["violated"] += any(bad.values())
+        for k, v in bad.items():
+            out[k] += v
+    return out
+
+
 def compare_datasets(primary, extra, fips_primary):
     """Per further table: the share of grid cells in which it selects the same algorithm as the primary table.
     FIPS flags of the primary are applied by name, because they come from the standards and not from a measurement."""
@@ -443,6 +462,7 @@ def compare_datasets(primary, extra, fips_primary):
                 both_f += 1
                 same_f += fp == fe
         prim = {a["name"]: a for a in primary}
+        viol = violations(primary, ex["algs"])
         ratios = sorted(round(a["op_ms"] / prim[a["name"]]["op_ms"], 4) for a in ex["algs"] if a["name"] in prim and prim[a["name"]]["op_ms"])
         common = sorted(a["name"] for a in ex["algs"] if a["name"] in prim)
         diffs = []
@@ -457,9 +477,9 @@ def compare_datasets(primary, extra, fips_primary):
             exm = {a["name"]: a for a in ex["algs"]}
             rho[kind] = {"n": len(names), "op_time": spearman([prim[n]["op_ms"] for n in names], [exm[n]["op_ms"] for n in names]),
                          "bytes": spearman([prim[n]["bytes"] for n in names], [exm[n]["bytes"] for n in names])}
-        res.append({"cite_key": ex["cite_key"], "page": ex["page"], "algorithms": len(ex["algs"]), "common": len(common), "rank_corr": rho, "own": ex.get("own", False), "meta": ex.get("meta", {}), "partial": len(common) < len(primary), "size_diffs": diffs,
+        res.append({"cite_key": ex["cite_key"], "page": ex["page"], "algorithms": len(ex["algs"]), "common": len(common), "rank_corr": rho, "own": ex.get("own", False), "meta": ex.get("meta", {}), "names": sorted(a["name"] for a in ex["algs"]), "partial": len(common) < len(primary), "size_diffs": diffs,
                     "handshake": handshake_agreement(primary, ex["algs"]),
-                    "op_time_ratios": {"n": len(ratios), "min": ratios[0] if ratios else None, "max": ratios[-1] if ratios else None,
+                    "violations": viol, "op_time_ratios": {"n": len(ratios), "min": ratios[0] if ratios else None, "max": ratios[-1] if ratios else None,
                                        "median": ratios[len(ratios) // 2] if ratios else None,
                                        "within_spread": sum(1 / SPREAD <= r <= SPREAD for r in ratios),
                                        "within_stress": sum(1 / STRESS <= r <= STRESS for r in ratios)},
@@ -544,9 +564,19 @@ def grid_figure(res, number=1):
 
 
 # ----------------------------------------------------------------------------- Markdown built from results.json
+def _pooled_violations(res, cd):
+    """Sum of the violation counts over the tables that are pooled (those that contain every algorithm of the main table)."""
+    tot = {"cells": 0, "violated": 0, "time": 0, "bytes": 0, "level": 0}
+    for c in cd:
+        if not c.get("partial"):
+            for k in tot:
+                tot[k] += c["violations"][k]
+    return tot
+
+
 def _lab(c):
     """Label of a further table: its citation, or 'This work' for the measurements made for the paper."""
-    n = f"This work (liboqs {c['meta'].get('version', '')})" if c.get("own") else c["cite_key"]
+    n = f"This work ({c['meta'].get('library', 'measured')} {c['meta'].get('version', '')})" if c.get("own") else c["cite_key"]
     return n + " (not pooled)" if c.get("partial") else n
 
 
@@ -560,6 +590,8 @@ def _st(x):
 
 
 def _fmt(v):
+    if v is None:
+        return "n/a"
     return f"{v:,}" if isinstance(v, int) else (f"{v:g}")
 
 
@@ -613,7 +645,7 @@ def sections(res, noun="paper", first_table=4):
         "The alternatives use the same set S. Time-first returns the smallest pair (t(a), b(a)). The weighted sum scales b and t over S to [0, 1] by min-max, or to 0 when max = min, "
         "and returns the smallest 0.5 b'(a) + 0.5 t'(a). TOPSIS scales each criterion over S by its Euclidean norm, applies the weight 0.5, takes the best value of each criterion as the ideal point and the worst as the anti-ideal point, "
         "and returns the largest d- / (d+ + d-). In all four, ties go to the smaller b(a), then to the name; scores are compared within one deployment only.", ""]
-    cdk = [_lab(c) for c in res.get("cross_dataset") or []]
+    cdk = [_lab(c).replace(" (not pooled)", "") for c in res.get("cross_dataset") or []]
     if cdk:
         formal.append(f"The selections are computed from the main table only; {len(cdk)} further tables ({', '.join(cdk)}) are used for the comparison of tables.")
         formal.append("")
@@ -656,7 +688,7 @@ def sections(res, noun="paper", first_table=4):
             "A handshake needs a key encapsulation and a signature. This extension is a simplified model, not a protocol specification: a server sends a chain of d certificates, each with one public key and one signature of the same scheme, "
             "and one more signature that proves possession of its key (d + 1 signatures in all). The bytes of a pair are pk(KEM) + ct(KEM) + d pk(SIG) + (d + 1) sig(SIG), its time is enc + dec + sign + (d + 1) verify, "
             "its level is the smaller of the two levels, and with the FIPS requirement both parts must be covered. The chain depth is an assumption. "
-            "Encoding, extensions, framing, revocation data and the root certificate are ignored, so the byte counts are lower bounds.", "",
+            "Framing, extensions, revocation data and the root certificate are ignored, so the bytes are lower bounds.", "",
             f"Table {th} gives, per level and for chain depth {DEPTHS[0]} and {DEPTHS[-1]} (depth {DEPTHS[1]} lies between), the pair with the fewest bytes, with and without the FIPS requirement. "
             f"Requiring coverage by a FIPS among the reviewed sources adds {min(pr)} % to {max(pr)} % to the bytes of the smallest pair, " + ("because the smallest signature scheme, FALCON, is not covered by a FIPS among the reviewed sources. " if all(r["best"] and "FALCON" in r["best"] for r in hs) else "")
             + f"Time-first chooses the same pair as bytes-first in {same_tf} of the {2 * len(hs)} configurations. "
@@ -670,7 +702,7 @@ def sections(res, noun="paper", first_table=4):
         f"Where an algorithm is selected, the counts per algorithm are: {wins}.", "",
         "Figure 1 shows the selected algorithm in every cell.", "", grid_figure(res), "",
         f"The complete grid and the further tables are supplementary material (decision_grid.csv, extra_tables.csv). {_never(res['never_selected'])} Of the {fe['feasible_without_fips']} cells that have a feasible algorithm without the FIPS requirement, the requirement leaves the choice unchanged in {fe['choice_same']}, changes it in {fe['choice_changed']} "
-        f"and leaves none in {fe['became_infeasible']}. Among the reviewed sources, no FIPS covers {', '.join(nofips) or 'none of the algorithms'}; this describes the reviewed set, not the status of these algorithms elsewhere.", "",
+        f"and leaves none in {fe['became_infeasible']}. Among the reviewed sources, no FIPS covers {', '.join(nofips) or 'none of the algorithms'}; this describes the reviewed set only.", "",
         "### Selection in four example profiles", "",
         f"Table {t2} applies the rule to four illustrative profiles, with and without the FIPS requirement. "
         "Stability is the share of draws with the same choice, for the log-uniform spread, the stress spread and the uniform spread"
@@ -681,59 +713,66 @@ def sections(res, noun="paper", first_table=4):
         *hs_text,
     ]
     cd = res.get("cross_dataset") or []
-    own_par = []
+    own_par, seen_diffs = [], set()
     for c in cd:
         if not c["own"]:
             continue
         m = c["meta"]
-        own_par += ["Measurements for this paper: " + f"{m['library']} {m['version']} (commit {str(m['commit'])[:12]}) was built with {m['compiler']} ({m['flags']}) and run in one thread on {m['cpu']} ({m['os']}). "
-                    f"Each operation ran for at least {_fmt(m['min_seconds'])} s and at least {m['min_runs']} runs after a warm-up; the table gives the median; signatures cover a message of {m['message_bytes']:,} bytes; sizes are those the library reports. "
-                    + (f"A second run on the same machine differs from the first by at most {m['repeat_max_rel_diff_pct']} % for the median of every operation. " if m.get("repeat_max_rel_diff_pct") is not None else "")
-                    + "The machine is a shared virtual machine, so these times are a second set of figures and not a reference.", ""]
+        first = not own_par
+        rep_ = (f"Two runs on the same machine differ by at most {m['repeat_max_rel_diff_pct']} % for the median of an operation. " if m.get("repeat_max_rel_diff_pct") is not None else "")
+        if first:
+            own_par += ["Measurements for this paper: " + f"{m['library']} {m['version']} ({str(m['commit'])[:40]}) was built with {m['compiler']} ({m['flags']}) and run in one thread on {m['cpu']} ({m['os']}). "
+                        f"Each operation ran for at least {_fmt(m['min_seconds'])} s and at least {m['min_runs']} runs after a warm-up; the table gives the median; signatures cover a message of {m['message_bytes']:,} bytes; sizes are those the library reports. "
+                        + rep_ + "The machine is a shared virtual machine, so these times are a second set of figures and not a reference.", ""]
+        else:
+            own_par += [f"A second implementation, {m['library']} {m['version']} ({m['flags']}), was measured on the same machine in the same way (message of {m['message_bytes']:,} bytes, median). " + rep_, ""]
         dif = c["size_diffs"]
         sz = [d for d in dif if d["field"] != "level"]
         lv = [d for d in dif if d["field"] == "level"]
         names = {d["name"] for d in sz}
-        own_par += [f"Of the {c['common']} algorithms of the main table that the library also provides, {c['common'] - len(names)} have the same sizes. "
-                    + ("The sizes differ for " + "; ".join(f"{d['name']} ({d['field']} {d['main']:,} against {d['other']:,})" for d in sz) + ". " if sz else "")
-                    + ("The levels differ for " + "; ".join(f"{d['name']} (level {d['main']} against {d['other']})" for d in lv) + ". " if lv else "")
-                    + "A Falcon signature has a variable length and the library reports its maximum. Each table keeps its own sizes.", ""]
+        key_ = {(d["name"], d["field"], d["other"]) for d in dif}
+        if not first and key_ <= seen_diffs:
+            own_par += [f"Where it provides the same algorithm, its sizes and levels equal those of the first set.", ""]
+        else:
+            own_par += [f"Of the {c['common']} algorithms of the main table that the library also provides, {c['common'] - len(names)} have the same sizes. "
+                        + ("The sizes differ for " + "; ".join(f"{d['name']} ({d['field']} {d['main']:,} against {d['other']:,})" for d in sz) + ". " if sz else "")
+                        + ("The levels differ for " + "; ".join(f"{d['name']} (level {d['main']} against {d['other']})" for d in lv) + ". " if lv else "")
+                        + ("A Falcon signature has a variable length and the library reports its maximum. " if any("FALCON" in d["name"] for d in dif) else "") + "Each table keeps its own sizes.", ""]
+        seen_diffs |= key_
     if cd:
         ev += ["### Robustness across performance tables", "",
                f"Table {t4} repeats the grid with {len(cd)} further tables, {sum(not c['own'] for c in cd)} transcribed from other sources"
                f"{' and ' + str(sum(c['own'] for c in cd)) + ' measured for this paper' if any(c['own'] for c in cd) else ''}, and counts the cells in which the rule selects the same algorithm as with the main table. "
-               "The transcribed rows were copied into CSV files with times in microseconds divided by 1,000; Rows counts all rows of a table and In main those whose name also occurs in the main table "
-               f"of {src['cite_key']} (exact match; SPHINCS+ variants with SHAKE are named SLH-DSA-*). The same levels, budgets, FIPS flags (by family) and rule were applied to every table, each with its own set A; "
-               "a cell in which only one table has a feasible algorithm is counted separately. The sources differ in hardware, library, version, compiler settings and message size, "
-               "so the comparison shows how the rule reacts to different published figures, not how one machine behaves.", "",
+               "Rows counts all rows of a table and In main those whose name also occurs in the main table "
+               f"of {src['cite_key']} (exact match; SPHINCS+ variants with SHAKE are named SLH-DSA-*). The same levels, budgets, FIPS flags (by family) and rule were applied to every table, each with its own set A. "
+               "The sources differ in hardware, library, version, compiler settings and message size, so the comparison shows how the rule reacts to different published figures, not how one machine behaves.", "",
                *own_par,
-               "Agreement of the selected algorithm does not show that the full ordering of the algorithms, the absolute times or the behaviour on other hardware are preserved; "
-               f"Table {t5} below addresses the first two.", "",
+               "Agreement of the selected algorithm does not show that the ordering of the algorithms or the absolute times are preserved; the last columns of Table " + str(t4) + " address both.", "",
                f"Table {t4}: Agreement of the further tables with the main table, computed by the model", "",
-               "| Source | Rows | In main | Cells compared | Same choice | Same choice with FIPS | Feasible only in one table |", "|---|---|---|---|---|---|---|"]
-        for c in cd:
-            ev.append(f"| {_lab(c)}{'' if c['own'] else ' (p. ' + c['page'] + ')'} | {c['algorithms']} | {c['common']} | {c['cells_both_feasible']} | {c['same_choice']} | "
-                      f"{c['same_choice_fips']} of {c['cells_both_feasible_fips']} | {c['feasible_only_primary'] + c['feasible_only_extra']} |")
-        ev.append("")
+               "| Source | Rows | In main | Cells compared | Same choice | Same choice with FIPS | Main choice breaks a budget | Time ratio, median (min to max) |", "|---|---|---|---|---|---|---|---|"]
         fm = lambda x: "n/a" if x is None else f"{x:.2f}"
-        rows_ = ["| Source | Rank corr. time, KEM | Rank corr. time, SIG | Time ratio, median | Time ratio, min to max | Within 1/2 to 2 | Within 1/10 to 10 |", "|---|---|---|---|---|---|---|"]
         for c in cd:
             r_ = c.get("op_time_ratios") or {}
-            rc = c["rank_corr"]
-            if not r_.get("n"):
-                continue
-            rows_.append(f"| {_lab(c)} | {fm((rc.get('KEM') or {}).get('op_time'))} | {fm((rc.get('SIG') or {}).get('op_time'))} | {_fmt(r_['median'])} | "
-                         f"{_fmt(r_['min'])} to {_fmt(r_['max'])} | {r_['within_spread']} of {r_['n']} | {r_['within_stress']} of {r_['n']} |")
-        ev += [f"Table {t5} gives, for the same algorithm, the rank correlation of the operation times over the common algorithms of one kind and the operation time of the further table divided by that of the main table, "
-               f"with the number of ratios inside the spread of the sensitivity analysis (1/{_fmt(res['spread_factor'])} to {_fmt(res['spread_factor'])}) and inside the stress spread (1/{_fmt(res['stress_factor'])} to {_fmt(res['stress_factor'])}). "
-               "These figures describe the disagreement between sources, not the variation of one system; a rank correlation of 1 means the same ordering and is computed on few algorithms.", "",
-               f"Table {t5}: Rank correlation and operation-time ratios of the further tables against the main table, computed by the model", "", *rows_, ""]
+            ev.append(f"| {_lab(c)}{'' if c['own'] else ' (p. ' + c['page'] + ')'} | {c['algorithms']} | {c['common']} | {c['cells_both_feasible']} | {c['same_choice']} | "
+                      f"{c['same_choice_fips']} of {c['cells_both_feasible_fips']} | {c['violations']['violated']} of {c['violations']['cells']} | "
+                      f"{_fmt(r_.get('median'))} ({_fmt(r_.get('min'))} to {_fmt(r_.get('max'))}) |")
+        ev.append("")
+        rc_ = [f"{_lab(c).replace(' (not pooled)', '')} {fm((c['rank_corr'].get('KEM') or {}).get('op_time'))} and {fm((c['rank_corr'].get('SIG') or {}).get('op_time'))}" for c in cd]
+        ev += [f"The last two columns deploy the choice of the main table with the figures of the other table (cells whose choice is absent from it are not counted) "
+               f"and divide the operation times of the other table by those of the main table; the sensitivity analysis assumed 1/{_fmt(res['spread_factor'])} to {_fmt(res['spread_factor'])}, the stress spread 1/{_fmt(res['stress_factor'])} to {_fmt(res['stress_factor'])}. "
+               + (lambda v: f"In the pooled tables the choice breaks a budget in {v['violated']} of {v['cells']} cells (time in {v['time']}, bytes in {v['bytes']}, level in {v['level']}). " if v["cells"] else "")(_pooled_violations(res, cd))
+               + "The rank correlations of the operation times with the main table (KEM, then SIG) are " + "; ".join(rc_) + "; they are computed on few algorithms. "
+               "These figures describe the disagreement between sources, not the variation of one system.", ""]
         part = [c for c in cd if c["common"] < len(res["algorithms"])]
         for c in part:
             r_ = c["op_time_ratios"]
-            ev += [f"{_lab(c)} has {c['algorithms']} rows, {c['common']} of them in the main table; its operation times are {_fmt(r_['min'])} to {_fmt(r_['max'])} times those of the main table"
-                   + (", outside both spreads of the sensitivity analysis" if r_["min"] > res["stress_factor"] or r_["max"] < 1 / res["stress_factor"] else "") + ". "
-                   f"In {c['feasible_only_primary']} of the {c['feasible_only_primary'] + c['cells_both_feasible']} cells with a choice in the main table no algorithm of this table is feasible: it describes a different class of device, and a choice does not carry over to it. It is not pooled.", ""]
+            far = r_["min"] > res["stress_factor"] or r_["max"] < 1 / res["stress_factor"]
+            miss = sorted({a["name"] for a in res["algorithms"]} - {n for n in (c.get("names") or [])}) if c.get("names") else []
+            ev += [f"{_lab(c)}: {c['algorithms']} rows, operation times {_fmt(r_['min'])} to {_fmt(r_['max'])} times those of the main table"
+                   + (", outside both spreads. " if far else ". ")
+                   + (f"In {c['feasible_only_primary']} of the {c['feasible_only_primary'] + c['cells_both_feasible']} cells with a choice in the main table no algorithm of this table is feasible: it describes a different class of device, and a choice does not carry over. "
+                      if far else
+                      f"It lacks {', '.join(miss)}, so cells whose choice is one of them cannot match. "), ""]
         em = res.get("empirical")
         if em:
             wc = em["worst_case"]
@@ -741,11 +780,11 @@ def sections(res, noun="paper", first_table=4):
                    f"replaces in turn the three times of every algorithm; sizes and levels stay those of the main table, and a table with only some algorithms is not used. "
                    f"The share of these tables that give the choice of the main table is {em['mean']:.2f} on average over the {em['cells']} cells that have a choice; "
                    f"in {em['cells_unanimous']} of them every table agrees, {em['cells_below_090']} cells keep the choice in fewer than 0.90 of the tables, and the lowest value is {em['min']:.2f}. "
-                   "Each table is used whole, so no draw mixes machines, but with so few tables the shares take few values and show only how much the choice depends on which source is believed. "
+                   "Each table is used whole, so no draw mixes machines; with so few tables the shares take few values. "
                    f"In the worst-case rule, only the {wc['algorithms']} algorithms present in every table are used, with the largest bytes and operation time of any table and the lowest level. "
                    f"Compared with the main table alone it gives the same choice in {wc['same']} of {wc['cells']} cells, another algorithm in {wc['changed']} and none in {wc['infeasible']}; with the FIPS requirement the numbers are {wc['same_fips']}, {wc['changed_fips']} and {wc['infeasible_fips']} of {wc['cells_fips']}."
                    + (f" Where it chooses another algorithm, the worst-case choice has a median of {wc['extra_bytes_pct']['median']} % more bytes than the choice of the main table (largest {wc['extra_bytes_pct']['max']} %)." if wc["extra_bytes_pct"]["n"] else "")
-                   + " The cells that lose their choice are those whose budgets are met by the main table but not by the least favourable table.", ""]
+                   , ""]
     else:
         ev += ["### Scope of the evidence", "",
                "Every figure comes from one performance table of one source. The results therefore describe that table; they do not show "

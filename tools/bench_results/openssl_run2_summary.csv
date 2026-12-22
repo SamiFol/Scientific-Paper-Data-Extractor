@@ -1,0 +1,10 @@
+cite_key,page,name,level,keygen_ms,op1_ms,op2_ms,pk_bytes,size_bytes
+own:openssl-3.5.4,measured,ML-KEM-512,1,0.0332,0.0219,0.0335,800,768
+own:openssl-3.5.4,measured,ML-KEM-768,3,0.0496,0.0284,0.0443,1184,1088
+own:openssl-3.5.4,measured,ML-KEM-1024,5,0.0757,0.0377,0.0583,1568,1568
+own:openssl-3.5.4,measured,ML-DSA-44,2,0.1341,0.6116,0.1553,1312,2420
+own:openssl-3.5.4,measured,ML-DSA-65,3,0.2464,1.0030,0.2380,1952,3309
+own:openssl-3.5.4,measured,ML-DSA-87,5,0.3444,1.1730,0.3755,2592,4627
+own:openssl-3.5.4,measured,SLH-DSA-128s,1,154.8992,1327.6632,1.1579,32,7856
+own:openssl-3.5.4,measured,SLH-DSA-192s,3,252.3897,2379.5734,1.6502,48,16224
+own:openssl-3.5.4,measured,SLH-DSA-256s,5,160.7069,1999.6807,2.7229,64,29792
