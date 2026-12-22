@@ -1,6 +1,7 @@
 """Review Method section written by code, not by the model: it describes what THIS project actually did
 (a fixed set of sources, structured extraction, retrieval, automatic checks). A model would copy the method of a
 cited review (database search, PRISMA counts) as if it were ours."""
+import json
 import re
 
 
@@ -225,17 +226,73 @@ HEAD12_RE = re.compile(r"^\s{0,3}#{1,2}\s+\S")
 def cut_foreign_sections(text):
     """A model sometimes writes the whole paper inside one section (an Introduction followed by '## Background', '## Discussion', '## Conclusion').
     The code writes the headings of the paper, so a level-1 or level-2 heading inside a section's text, and everything after it, is removed
-    (a heading on the very first line is only dropped). Level-3 headings are kept."""
-    out, started = [], False
+    (a heading before any text is the section's own and stays: without '## Abstract' and '## Introduction' the LaTeX export would lose both).
+    Level-3 headings are kept."""
+    out, started, own = [], False, False
     for line in text.split("\n"):
         if HEAD12_RE.match(line):
             if started:
                 break
+            if not own:
+                out.append(line)
+            own = True
             continue
         if line.strip():
             started = True
         out.append(line)
     return "\n".join(out)
+
+
+FOREIGN3_RE = re.compile(r"(?im)^\s{0,3}#{3,6}\s+(?:[\d.]+\s+)?(abstract|introduction|background|related work|discussion|limitations?|conclusions?|evaluation|results)\b.*$")
+
+
+def with_heading(text, head):
+    """The section starts with exactly the heading `head`: a heading the model wrote (or left out) before the text is replaced."""
+    lines = text.lstrip().split("\n")
+    while lines and (HEAD12_RE.match(lines[0]) or not lines[0].strip()):
+        lines.pop(0)
+    return head + "\n\n" + "\n".join(lines).strip() + "\n"
+
+
+def first_heading(text):
+    first = next((x.strip() for x in text.split("\n") if x.strip()), "")
+    return first if HEAD12_RE.match(first) else ""
+
+
+NUM_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+
+
+def fix_table_count(text, results):
+    """The mean agreement share is computed over the further tables that contain ALL algorithms (3 of the 5), but the models write 'across five
+    further tables'. In a sentence that states the share, the number of tables is corrected from results.json."""
+    emp = (results or {}).get("empirical") or {}
+    n, left = emp.get("further_tables"), emp.get("tables_left_out")
+    if not n or not left or n + left > 10:
+        return text
+    total = n + left
+    rx = re.compile(rf"\b({NUM_WORDS[total]}|{total}) (?:further|additional|other) (?:performance )?tables\b(?! that contain)", re.I)
+    out = []
+    for sent in re.split(r"(?<=[.!?;])(\s+)", text):
+        if str(emp.get("mean")) in sent or re.search(r"(?i)agreement share|unanimous", sent):
+            sent = rx.sub(lambda m: (NUM_WORDS[n].capitalize() if m.group(1)[0].isupper() else NUM_WORDS[n]) + " further tables that contain all algorithms", sent)
+        out.append(sent)
+    return "".join(out)
+
+
+def _results():
+    from pipeline import config
+    try:
+        return json.loads(config.RESULTS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def fix_grover(sent):
+    """Grover's algorithm gives a quadratic search speed-up; it does not break RSA or ECC, so it is no source for that sentence."""
+    if re.search(r"\bRSA\b|\bECC\b|public-key", sent) and not re.search(r"(?i)grover'|grover’|grover s|symmetric|AES|search", re.sub(r"\[[^\]]*\]", "", sent)):
+        sent = re.sub(r"(\[[^\[\]]*?);\s*Grover, 1996(?=[;\]])", r"\1", sent)
+        sent = re.sub(r"\[Grover, 1996;\s*", "[", sent)
+    return sent
 
 
 def clean_model_text(text, where=""):
@@ -244,6 +301,10 @@ def clean_model_text(text, where=""):
     has none); in the abstract and the introduction a sentence that presents memory as something the model uses is dropped."""
     drop_mem = where.lower().startswith(("abstract", "00_abstract", "01_introduction", "introduction"))
     text = cut_foreign_sections(text)
+    if re.search(r"(?i)abstract|introduction|conclusion", where):          # these have no subsections: a '### Discussion' in them is misplaced
+        m = FOREIGN3_RE.search(text)
+        text = text[:m.start()].rstrip() + "\n" if m else text
+    text = fix_table_count(text, _results())
     text = re.sub(r"\s*[;,]\s*own:[^;,\]]+", "", text)                      # own:x inside a list of citations
     text = re.sub(r"(?<=\[)own:[^;,\]]+\s*[;,]\s*", "", text)
     text = OWN_CITE_RE.sub(" (measurements made for this paper)", text)
@@ -256,6 +317,7 @@ def clean_model_text(text, where=""):
         for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line):
             if HYPO_RE.search(sent) or NOVELTY_RE.search(sent) or (UNCITED_RE.search(sent) and "[" not in sent) or (drop_mem and MEM_RE.search(sent) and MEM_MODEL.search(sent) and not MEM_OK.search(sent)):
                 continue
+            sent = fix_grover(sent)
             for rx, fn in WORDS_FIX:
                 sent = rx.sub(fn, sent)
             keep.append(PLAN_RE.sub(lambda m: ("Future work could " if m.group(1) == "W" else "future work could ") + m.group(2), sent))

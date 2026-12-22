@@ -44,6 +44,10 @@ def collect(review, files):
             f = locate(str(c.get("claim")), files)
             if f:
                 out.setdefault(f, []).append(f"unsupported claim: {c.get('claim')}")
+    end = next((f for f in files if "conclusion" in f.name), None)
+    for m in gate.split_mismatches((review or {}).get("abstract_conclusion_mismatches", []))[0]:
+        if end:
+            out.setdefault(end, []).append(f"abstract and conclusion contradict each other: {m}")
     return out
 
 
@@ -60,6 +64,7 @@ def rewrite(path, issues, fise):
     new = llm.call(config.MODEL_SMART, prompt, prompts.load("fixer", global_rules=GLOBAL_RULES), max_tokens=config.MAX_OUT_WRITE)
     if config.PAPER_TYPE == "decision":
         new = method.clean_model_text(new, path.stem)
+        new = method.with_heading(new, method.first_heading(text)) if method.first_heading(text) else new
     path.write_text(new, encoding="utf-8")
 
 

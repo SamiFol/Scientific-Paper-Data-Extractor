@@ -318,7 +318,11 @@ CITE_TEX_RE = re.compile(r"\\cite(?:\[[^\]]*\])?\{([^}]*)\}")
 def short_authors(entry, keep=3, limit=6):
     """A bibliography entry with more than `limit` authors lists the first `keep` and 'and others' (IEEE style); the page limit is hard and a list of
     eighteen names costs several lines. The author field is written on one line by literature.bibtex."""
+    entry = re.sub(r"(?m)^(\s*author\s*=\s*\{)(National Institute of Standards and Technology(?: \(NIST\))?)(\},?\s*)$", r"\1{\2}\3", entry)   # an organisation is one name
+
     def cut(m):
+        if m.group(2).startswith("{"):
+            return m.group(0)
         names = [x for x in m.group(2).split(" and ") if x.strip()]
         return m.group(1) + (" and ".join(names[:keep]) + " and others" if len(names) > limit else m.group(2)) + m.group(3)
     return re.sub(r"(?m)^(\s*author\s*=\s*\{)([^\n]*?)(\},?\s*)$", cut, entry)

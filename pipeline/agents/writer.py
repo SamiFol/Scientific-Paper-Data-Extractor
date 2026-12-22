@@ -115,7 +115,7 @@ def _run_decision(fise):
         (config.OUT_DIR / "extra_tables.csv").write_text(extra, encoding="utf-8")
     evidence.save({perf[0]: [perf[3]]})        # the source page is evidence: its numbers are traceable
     print(f"[3] decision analysis: {res['grid_size']} grid cells, FIPS effect {res['fips_effect']} -> {config.RESULTS_FILE}")
-    return decision.sections(res, config.DOC_NOUN, first_table=3)
+    return decision.sections({**res, "grid": grid}, config.DOC_NOUN, first_table=3)      # Figure 1 needs the cells
 
 
 def _drop_stale_sections(body_secs):
@@ -195,6 +195,7 @@ def run(topic, venue=None):
                 text = method.clean_model_text(text, title_l)
                 if title_l.startswith("background") and intro_text:
                     text = method.drop_repeats(intro_text, text)               # the Introduction already said it
+                text = method.with_heading(text, "#" * int(sec.get("level") or 2) + " " + sec["title"])
             f.write_text(text, encoding="utf-8")
         if config.PAPER_TYPE == "decision" and title_l == "introduction":
             text = method.add_roadmap(text, [x["title"] for x in body_secs])      # the model's own roadmap omits sections
@@ -216,6 +217,7 @@ def run(topic, venue=None):
             abstract = method.clean_model_text(abstract, "abstract")
             if _words(abstract) > 195:
                 abstract = method.clean_model_text(_shorten(abstract, 185), "abstract")
+            abstract = method.with_heading(abstract, "## Abstract")
         abs_file.write_text(abstract, encoding="utf-8")
 
     if config.PAPER_TYPE == "decision":      # the references list only what is cited: say how many of the sources that is

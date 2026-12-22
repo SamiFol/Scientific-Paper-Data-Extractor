@@ -1,5 +1,6 @@
 """Blocking quality gate: runs before LaTeX/PDF export. --force bypasses it."""
 import json
+import re
 from pathlib import Path
 
 from pipeline import config, evidence
@@ -12,12 +13,39 @@ class GateError(RuntimeError):
     """The draft is not allowed to be exported."""
 
 
+OMISSION_RE = re.compile(r"(?i)\b(does|do|did|is|are|was|were) not (explicitly |directly |specifically )?(state|mention|report|include|repeat|restate|discuss|specify|list|provide|stated|mentioned|"
+                         r"reported|included|repeated|restated|discussed|specified|listed|provided|present)\b|\b(omits?|omitted|lacks?|leaves? out)\b|\b(absent|missing) (from|in)\b|\bonly (mentioned|stated|reported) in\b")
+CONFLICT_RE = re.compile(r"(?i)contradict|conflict|disagree|inconsisten|\bwhereas the conclusion (says|states|claims|reports)")
+
+
+def split_mismatches(items):
+    """(contradictions, omissions). A conclusion need not repeat every number of the abstract: an omission is a warning, a contradiction blocks."""
+    bad, soft = [], []
+    for m in items or []:
+        t = str(m)
+        (soft if OMISSION_RE.search(t) and not CONFLICT_RE.search(t) else bad).append(t)
+    return bad, soft
+
+
+REQUIRED = ("abstract", "introduction", "conclusion")
+
+
+def missing_sections(draft):
+    """The exporter builds the paper from the '## ' headings: text without one is lost, so a missing heading blocks."""
+    heads = [h.strip().lower() for h in re.findall(r"(?m)^##\s+(?:[\d.]+\s+)?(.+)$", draft)]
+    return [r for r in REQUIRED if not any(h.startswith(r) for h in heads)]
+
+
 def evaluate(draft, fise, analysis, review, paper_type, plan_text="", results_text="", passages=None, lookup=None):
     """Return (blockers, warnings) as lists of strings; pure, no I/O."""
     blockers, warnings = [], []
     res = lint.lint(draft, fise, paper_type, plan_text, results_text, passages=passages, lookup=lookup)
     for cat, n in lint.blocking(res):
         blockers.append(f"lint: {cat}: {n} (e.g. {res[cat][0][:90]})")
+
+    if paper_type == "decision":
+        for name in missing_sections(draft):
+            blockers.append(f"structure: the section heading '## {name.capitalize()}' is missing; the export would lose its text")
 
     if review is None:
         blockers.append("review: no review found; run `python main.py --step review`")
@@ -27,7 +55,9 @@ def evaluate(draft, fise, analysis, review, paper_type, plan_text="", results_te
         for c in review.get("claims", []):
             if c.get("status") == "unsupported":
                 blockers.append(f"review: unsupported claim: {str(c.get('claim'))[:110]}")
-        for m in review.get("abstract_conclusion_mismatches", []):
+        contradictions, omissions = split_mismatches(review.get("abstract_conclusion_mismatches"))
+        warnings += [f"in the abstract or the conclusion only: {m[:140]}" for m in omissions]
+        for m in contradictions:
             blockers.append(f"review: abstract/conclusion mismatch: {str(m)[:110]}")
 
     nov = (analysis or {}).get("novelty_statement") or {}

@@ -447,7 +447,7 @@ def test_standard_category_replaces_the_level_of_the_source_and_keeps_it():
 def test_cut_foreign_sections_removes_a_whole_paper_written_into_one_section():
     from pipeline import method
     t = "## Introduction\n\nText one.\n\n### Sub\n\nKeep.\n\n## Background\n\nRepeated.\n\n## Conclusion\n\nMore."
-    assert method.cut_foreign_sections(t).strip() == "Text one.\n\n### Sub\n\nKeep."
+    assert method.cut_foreign_sections(t).strip() == "## Introduction\n\nText one.\n\n### Sub\n\nKeep."      # the section keeps its own heading
 
 
 def test_budget_sensitivity_reports_budget_type_and_algorithms():
@@ -472,3 +472,56 @@ def test_table_check_ignores_grid_rows_and_digits_inside_algorithm_names():
     real = "Table 4: sizes [A, 2020]\n\n| ML-KEM-512 | 99999 |\n"
     bad, _ = lint.table_checks(real, src)
     assert bad                                            # a wrong measurement next to a real source row is still caught
+
+
+def test_sections_keep_their_heading_and_a_missing_one_blocks():
+    from pipeline import gate, method
+    assert method.clean_model_text("## Introduction\n\nText.", "introduction").startswith("## Introduction")
+    assert method.with_heading("\n# Intro\n\nText.", "## Introduction") == "## Introduction\n\nText.\n"
+    assert method.with_heading("Text.", "## Introduction") == "## Introduction\n\nText.\n"
+    assert "Discussion" not in method.clean_model_text("## Introduction\n\nText.\n\n### Discussion: Limits\n\nBad.", "01_introduction")
+    assert gate.missing_sections("# T\n\nLost text.\n\n## Conclusion\n\nx") == ["abstract", "introduction"]
+    assert not gate.missing_sections("# T\n\n## Abstract\n\na\n\n## 1. Introduction\n\nb\n\n## Conclusion\n\nx")
+
+
+def test_an_omission_between_abstract_and_conclusion_is_a_warning_and_a_contradiction_blocks():
+    from pipeline import gate
+    om = "The abstract mentions a minimum agreement share of 0.33, while the conclusion does not explicitly state this value."
+    co = "The abstract says 40 of 174 cells change, the conclusion says 44."
+    mix = "The conclusion contradicts the abstract and does not state the 0.33 minimum."
+    assert gate.split_mismatches([om, co, mix]) == ([co, mix], [om])
+
+
+def test_table_count_and_grover_repairs():
+    from pipeline import method
+    res = {"empirical": {"further_tables": 3, "tables_left_out": 2, "mean": 0.969}}
+    t = method.fix_table_count("We use five further tables. Comparison across five further performance tables gives a mean agreement share of 0.969.", res)
+    assert t == "We use five further tables. Comparison across three further tables that contain all algorithms gives a mean agreement share of 0.969."
+    assert method.fix_grover("Computers break RSA and ECC [Shor, 1996; Grover, 1996].") == "Computers break RSA and ECC [Shor, 1996]."
+    assert "Grover, 1996" in method.fix_grover("AES resists Grover's algorithm, public-key schemes do not [Shor, 1996; Grover, 1996].")
+
+
+def test_writer_passes_the_grid_so_that_figure_1_exists(tmp_path, monkeypatch):
+    from pipeline import config
+    from pipeline.agents import writer
+    seen = {}
+    monkeypatch.setattr(decision, "from_sources", lambda f, p: ({"grid": [{"kind": "KEM"}], "grid_size": 1, "fips_effect": {}}, ("[A, 2020]", 0, 0, "page")))
+    monkeypatch.setattr(decision, "grid_csv", lambda g: "")
+    monkeypatch.setattr(decision, "extra_csv", lambda p: "")
+    monkeypatch.setattr(decision, "sections", lambda res, noun, first_table: seen.update(res) or ("", ""))
+    monkeypatch.setattr(writer.evidence, "save", lambda x: None)
+    monkeypatch.setattr(config, "RESULTS_FILE", tmp_path / "results.json")
+    monkeypatch.setattr(config, "OUT_DIR", tmp_path)
+    writer._run_decision([])
+    assert seen["grid"] and '"grid":' not in (tmp_path / "results.json").read_text(encoding="utf-8")
+
+
+def test_an_organisation_is_one_author():
+    from pipeline import export_latex
+    e = "@misc{n,\n  author = {National Institute of Standards and Technology},\n  year = {2024}\n}"
+    assert "{{National Institute of Standards and Technology}}" in export_latex.short_authors(e)
+
+
+def test_short_names_collapse_only_complete_families():
+    every = ["ML-DSA-44", "ML-DSA-65", "HQC-128", "HQC-192"]
+    assert decision._short(["ML-DSA-44", "ML-DSA-65", "HQC-128"], every) == "all ML-DSA sets, HQC-128"

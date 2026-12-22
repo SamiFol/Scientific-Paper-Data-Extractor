@@ -161,3 +161,5 @@ Wording rules from the last review (they apply to every section written by the m
 - ML-DSA-44 has NIST security category 2 in FIPS 204; the model uses it (RESULTS "level_source" keeps what the main table lists). Never write that ML-DSA-44 is level 1.
 - For the hybrid of RESULTS "hybrid": the time ratio is computed within the OpenSSL table on one machine; never combine it with the times of the main table.
 
+- Do not guess the cause of a disagreement between tables ("likely due to ..."): the sources do not isolate it. State the figures and that the cause was not studied.
+- Shor's algorithm is the reason why RSA and ECC must be replaced; Grover's algorithm concerns symmetric primitives and search. Never cite Grover for breaking RSA or ECC.

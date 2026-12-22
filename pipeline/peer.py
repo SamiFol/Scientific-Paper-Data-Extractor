@@ -68,7 +68,10 @@ def revise(path, issues, fise):
     prompt = prompts.load("peer_fix", global_rules=GLOBAL_RULES, issues="\n".join(f"- {i}" for i in issues),
                           sheets=json.dumps(sheets, ensure_ascii=False), section=text)
     new = llm.call(config.MODEL_SMART, prompt, "You revise one section of a scientific paper.", max_tokens=config.MAX_OUT_WRITE)
-    return method.clean_model_text(new, path.stem) if config.PAPER_TYPE == "decision" else new
+    if config.PAPER_TYPE != "decision":
+        return new
+    new = method.clean_model_text(new, path.stem)
+    return method.with_heading(new, method.first_heading(text)) if method.first_heading(text) else new
 
 
 def blockers_for(path, fise):

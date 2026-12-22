@@ -440,7 +440,7 @@ def load_extra(fise, folder):
             meta = json.loads(mp.read_text(encoding="utf-8"))
             miss = [k for k in OWN_META if k not in meta]
             if miss:
-                raise ValueError(f"{mp.name}: missing {', '.join(miss)}")
+                raise ValueError(f"{mp.name}: missing {_short(miss, every)}")
             keys = set(keys)
         elif len(keys) == 1 and next(iter(keys)).lower().startswith("file:"):
             # the cite key is only known after extraction: "file:<part of the PDF name>" picks the sheet of that PDF
@@ -694,6 +694,18 @@ def _pooled_violations(res, cd):
     return tot
 
 
+def _short(names, every):
+    """'ML-DSA-44, ML-DSA-65, ML-DSA-87' -> 'all ML-DSA sets' when the list holds every set of that family; other names stay."""
+    fam = lambda n: n.rsplit("-", 1)[0]
+    out = []
+    for n in names:
+        whole = [x for x in every if fam(x) == fam(n)]
+        lab = f"all {fam(n)} sets" if len(whole) > 1 and set(whole) <= set(names) else n
+        if lab not in out:
+            out.append(lab)
+    return ", ".join(out)
+
+
 def _lab(c):
     """Label of a further table: its citation, or 'This work' for the measurements made for the paper."""
     n = f"This work ({c['meta'].get('library', 'measured')} {c['meta'].get('version', '')})" if c.get("own") else c["cite_key"]
@@ -715,11 +727,11 @@ def _fmt(v):
     return f"{v:,}" if isinstance(v, int) else (f"{v:g}")
 
 
-def _never(names, after=False):
+def _never(names, after=False, every=()):
     lead = "the algorithms never selected are" if after else "Algorithms never selected in any cell of the grid:"
     if not names:
         return "every algorithm is selected in at least one cell." if after else "every algorithm is selected in at least one cell."
-    return f"{lead} {', '.join(names)}." if after else f"{lead} {', '.join(names)}."
+    return f"{lead} {_short(names, every)}."
 
 
 def sections(res, noun="paper", first_table=4):
@@ -727,6 +739,7 @@ def sections(res, noun="paper", first_table=4):
     src = res["source"]
     cite = f"[{src['cite_key'].strip('[]')}, p. {src['page']}]"
     n = len(res["algorithms"])
+    every = [a["name"] for a in res["algorithms"]]
     kems = sum(a["kind"] == "KEM" for a in res["algorithms"])
     own_t = any(c.get("own") for c in res.get("cross_dataset") or [])
     model = [
@@ -752,8 +765,8 @@ def sections(res, noun="paper", first_table=4):
         "The budgets of the four example profiles are illustrative values chosen by the author, not measured deployments.", ""]
     cov = sorted({a["name"] for a in res["algorithms"] if a.get("fips")})
     nof = sorted({a["name"] for a in res["algorithms"] if not a.get("fips")})
-    fipsdef = ("The flag is true for " + (", ".join(cov) if cov else "no algorithm") + ", which are covered by FIPS 203, 204 or 205 among the reviewed sources, and false for "
-               + (", ".join(nof) if nof else "no algorithm") + ". The flag records only this coverage by the standards. It does not say that an implementation "
+    fipsdef = ("The flag is true for " + (_short(cov, every) if cov else "no algorithm") + ", which are covered by FIPS 203, 204 or 205 among the reviewed sources, and false for "
+               + (_short(nof, every) if nof else "no algorithm") + ". The flag records only this coverage by the standards. It does not say that an implementation "
                "has been validated or that a deployment is authorized, and it is not an assessment of regulatory approval.")
     lvl_diff = [a for a in res["algorithms"] if a.get("level_source") not in (None, a["level"])]
     lvl_note = (" The main table lists " + ", ".join(f"{a['name']} as level {a['level_source']}" for a in lvl_diff) + "; the standards give category "
@@ -837,8 +850,8 @@ def sections(res, noun="paper", first_table=4):
         f"The grid covers 2 kinds, {len(LEVELS)} levels, {len(BYTES_GRID)} byte budgets and {len(MS_GRID)} time budgets, "
         f"{g} cells in total. {res['grid_empty']} of them have no feasible algorithm. "
         f"Where an algorithm is selected, the counts per algorithm are: {wins}.", "",
-        "Figure 1 shows the selected algorithm in every cell.", "", grid_figure(res), "",
-        f"The complete grid and the further tables are supplementary material (decision_grid.csv, extra_tables.csv). {_never(res['never_selected'])} "
+        *(["Figure 1 shows the selected algorithm in every cell.", "", grid_figure(res), ""] if res.get("grid") else []),
+        f"The complete grid and the further tables are supplementary material (decision_grid.csv, extra_tables.csv). {_never(res['never_selected'], every=every)} "
         f"A change of one budget by {int(res['budget_sensitivity']['factor'] * 100)} % changes the choice in {res['budget_sensitivity']['any_changes']} of {res['budget_sensitivity']['cells']} cells "
         f"({res['budget_sensitivity']['tighter_changes']} when it is tightened, {res['budget_sensitivity']['looser_changes']} when it is loosened); the change of the byte budget does this in {res['budget_sensitivity']['by_bytes']} cells and the change of the time budget in {res['budget_sensitivity']['by_time']}, "
         f"and the algorithms concerned are {', '.join(f'{k} ({v})' for k, v in res['budget_sensitivity']['changed_choices'].items())}. Most cells are therefore not close to a threshold. Of the {fe['feasible_without_fips']} cells that have a feasible algorithm without the FIPS requirement, the requirement leaves the choice unchanged in {fe['choice_same']}, changes it in {fe['choice_changed']} "
@@ -859,10 +872,11 @@ def sections(res, noun="paper", first_table=4):
             continue
         m = c["meta"]
         first = not own_par
-        rep_ = (f"Two runs on the same machine differ by at most {m['repeat_max_rel_diff_pct']} %, computed per operation as the difference of the two medians divided by the smaller one; this is not a coefficient of variation. "
+        rep_ = (f"Two runs differ by at most {m['repeat_max_rel_diff_pct']} %, computed in the same way and under the same uncontrolled conditions. " if not first and m.get("repeat_max_rel_diff_pct") is not None else
+                f"Two runs on the same machine differ by at most {m['repeat_max_rel_diff_pct']} %, computed per operation as the difference of the two medians divided by the smaller one; this is not a coefficient of variation. "
                 f"CPU frequency scaling and other workloads of the host were not controlled and the machine was not restarted between the runs. " if m.get("repeat_max_rel_diff_pct") is not None else "")
         if first:
-            own_par += ["Measurements for this paper: " + f"{m['library']} {m['version']} ({str(m['commit'])[:40]}) was built with {m['compiler']} ({m['flags']}) and run in one thread on {m['cpu']} ({m['os']}). "
+            own_par += ["Measurements for this paper: " + f"{m['library']} {m['version']} (commit {str(m['commit'])[:10]}) was built with {m['compiler']} ({m['flags']}) and run in one thread on {m['cpu']} ({m['os']}). "
                         f"Each operation ran for at least {_fmt(m['min_seconds'])} s and at least {m['min_runs']} runs after a warm-up; the table gives the median; signatures cover a message of {m['message_bytes']:,} bytes; sizes are those the library reports. "
                         + rep_ + "The machine is a shared virtual machine, so these times are a second set of figures and not a reference.", ""]
         else:
@@ -913,7 +927,7 @@ def sections(res, noun="paper", first_table=4):
                    + (", outside both spreads. " if far else ". ")
                    + (f"In {c['feasible_only_primary']} of the {c['feasible_only_primary'] + c['cells_both_feasible']} cells with a choice in the main table no algorithm of this table is feasible: it describes a different class of device, and a choice does not carry over. "
                       if far else
-                      f"It lacks {', '.join(miss)}, so cells whose choice is one of them cannot match. "), ""]
+                      f"It lacks {_short(miss, every)}, so cells whose choice is one of them cannot match. "), ""]
         em = res.get("empirical")
         if em:
             wc = em["worst_case"]
@@ -941,10 +955,10 @@ def sections(res, noun="paper", first_table=4):
             mrows.append(f"| {r} | " + " | ".join(cells) + " |")
         tr = mm["total_ram_kib"]
         ev += ["### RAM budget", "",
-               f"The main table has no memory column. A source that reports the total RAM of {mm['algorithms_with_ram']} of the {mm['algorithms']} algorithms ({mm['cite_key'].strip('[]')}, p. {mm['page']}) allows a further constraint: "
+               f"The main table has no memory column. A source that reports the total RAM of {mm['algorithms_with_ram']} of the {mm['algorithms']} algorithms [{mm['cite_key'].strip('[]')}, p. {mm['page']}] allows a further constraint: "
                f"the total RAM, that is the peak stack of the cryptographic call (stack painting) plus the buffers of keys and ciphertext or signature, must not exceed a budget. "
                f"It excludes the interrupt stack, the runtime, the C library and the application. It was measured for reference C on a Cortex-M0+ (RP2040); optimised implementations were not measured. It ranges from {min(tr.values())} KiB (ML-KEM-512) to {max(tr.values())} KiB (ML-DSA-87). "
                f"Table {tm} gives the choice of the model (fewest bytes, then time) under a RAM budget alone, without budgets on bytes and time. "
-               f"An algorithm without a RAM figure ({', '.join(mm['without_ram_data'])}) cannot be chosen, because its memory is unknown, not zero.", "",
-               f"Table {tm}: Choice under a RAM budget, computed by the model from the RAM figures of {mm['cite_key'].strip('[]')}", "", *mrows, ""]
+               f"An algorithm without a RAM figure ({_short(mm['without_ram_data'], every)}) cannot be chosen, because its memory is unknown, not zero.", "",
+               f"Table {tm}: Choice under a RAM budget, computed by the model from the RAM figures of [{mm['cite_key'].strip('[]')}]", "", *mrows, ""]
     return "\n".join(model + formal), "\n".join(ev)

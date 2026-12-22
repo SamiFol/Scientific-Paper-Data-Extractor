@@ -22,8 +22,9 @@ Notes on the fields:
   hypothesis if it is stated as a plan/expectation; unsupported if neither (these must be fixed).
 - abstract_conclusion_mismatches: report a mismatch only when the abstract and the conclusion (or RESULTS) disagree in
   substance or in a number. "Parameter sets", "algorithms", "schemes" and "variants" name the same objects here, and a
-  total (14) equals the sum of its parts (6 + 8): that is not a mismatch.
+  total (14) equals the sum of its parts (6 + 8): that is not a mismatch. A number or detail that only one of the two
+  states is an omission, NOT a mismatch: do not report it.
 - change_log: compare with the previous draft if one is given, else return [] .
-- abstract_conclusion_mismatches: claims in the Conclusion above the evidence level of the Abstract (or vice versa).
+- abstract_conclusion_mismatches also covers a Conclusion that claims MORE than the evidence of the Abstract for the same finding.
 - human_items: what a human must still supply (real experiments, author names, venue formatting, missing
   related-work PDFs, figures to polish).
