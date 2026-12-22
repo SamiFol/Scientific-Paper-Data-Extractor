@@ -41,6 +41,13 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
   "consistent" or "suitable" in general, and do not claim that an algorithm is the best choice for a kind of device.
 - Agreement of the selected algorithm across tables is not agreement of the full ranking, of the absolute times or generalization
   across hardware. Say which of these the numbers show (only the first, unless the rank correlations in RESULTS say more).
+- The Introduction ends its argument with the contributions, as concrete items: the formal model, the scenario grid and its size, the effect of the
+  FIPS filter, the comparison of the selection across the performance tables (with the numbers from RESULTS) and the comparison of the
+  perturbation with the real differences between the tables. Never write that the paper has no novel finding, that it only
+  "provides a practical tool" or similar: say what is computed, and leave the judgement of novelty to the reader.
+- Background and Related Work must not repeat sentences of the Introduction (the threat of quantum computers, the standards): refer to them
+  once in the Introduction only. In Background, give what the sources report that the Introduction does not.
+- Cite two sources in one place as [A et al., 2025; B et al., 2025] with a semicolon, never with a comma.
 - Key generation time is NOT a constraint or a selection criterion of the model; mention it only as reported and compared.
 - Memory is not a constraint of the model: never write "memory budgets" or "memory constraints" as something the model uses.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it

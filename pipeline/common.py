@@ -21,9 +21,25 @@ def split_locator(part):
     return (norm(m.group(1)), norm(m.group(2))) if m else (part, "")
 
 
+LABEL_AS_LOC = re.compile(r"^[A-Z][\w .&'’\-]*?,\s*\d{4}[a-z]?$")
+
+
+def split_cites(group):
+    """'A, 2020; B, 2021, p. 5' -> [('A, 2020', ''), ('B, 2021', 'p. 5')]. A writer who joins two citations with a comma
+    ('A, 2020, B et al., 2021') would otherwise get the second citation read as a locator of the first: it becomes its own entry."""
+    out = []
+    for p in group.split(";"):
+        lab, loc = split_locator(p)
+        while loc and LABEL_AS_LOC.match(loc):
+            out.append((lab, ""))
+            lab, loc = split_locator(loc)
+        out.append((lab, loc))
+    return out
+
+
 def cite_parts(group):
     """'A, 2020; B, 2021' -> ['[A, 2020]', '[B, 2021]'] (the cite_key format); a locator is dropped."""
-    return [f"[{split_locator(p)[0]}]" for p in group.split(";")]
+    return [f"[{lab}]" for lab, _ in split_cites(group)]
 
 
 def strip_code(text):

@@ -15,7 +15,7 @@ import shutil
 from pathlib import Path
 
 from pipeline import config
-from pipeline.common import CITE_RE, split_locator, strip_code
+from pipeline.common import CITE_RE, split_cites, split_locator, strip_code
 
 class LatexExportError(RuntimeError):
     """Leftover placeholders or unresolved citations."""
@@ -82,11 +82,11 @@ def inline(text, cmap):
 
     # citari [Autor et al., 2023] / [A, 2020; B, 2021]
     def cite(m):
-        parts = m.group(1).split(";")
-        keys = [cmap.get(_norm(split_locator(p)[0])) for p in parts]
+        parts = split_cites(m.group(1))
+        keys = [cmap.get(_norm(lab)) for lab, _ in parts]
         if not (keys and all(keys)):
             return m.group(0)
-        loc = split_locator(parts[0])[1] if len(parts) == 1 else ""      # [Author, 2023, p. 5] -> \cite[p. 5]{key}
+        loc = parts[0][1] if len(parts) == 1 else ""      # [Author, 2023, p. 5] -> \cite[p. 5]{key}
         return put((r"\cite[" + esc(loc) + "]{" if loc else r"\cite{") + ",".join(keys) + "}")
 
     text = re.sub(r"\[([^\[\]]+)\]", cite, text)

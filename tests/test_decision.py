@@ -268,3 +268,11 @@ def test_spearman_and_extra_csv(tmp_path):
     (d / "a.csv").write_text("cite_key,page,name\nk,1,X\n", encoding="utf-8")
     (d / "b.csv").write_text("cite_key,page,name\nk,2,Y\n", encoding="utf-8")
     assert decision.extra_csv(tmp_path).splitlines() == ["file,cite_key,page,name", "a.csv,k,1,X", "b.csv,k,2,Y"]
+
+
+def test_comma_joined_citations_and_novelty_sentence():
+    from pipeline import common
+    assert common.split_cites("Commey et al., 2025, Freitas et al., 2025") == [("Commey et al., 2025", ""), ("Freitas et al., 2025", "")]
+    assert common.split_cites("Chhetri et al., 2025, p. 15") == [("Chhetri et al., 2025", "p. 15")]
+    t = method.clean_model_text("Rather than offering a novel research finding, this is a tool. FIPS significantly alters choices.", "abstract")
+    assert "novel" not in t and "significantly" not in t and "changes choices" in t

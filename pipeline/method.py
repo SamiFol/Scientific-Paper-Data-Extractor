@@ -211,6 +211,12 @@ MEM_RE = re.compile(r"(?i)\bmemory (budget|constraint|usage|footprint|requiremen
 MEM_OK = re.compile(r"(?i)\b(not|future|exclud|without|beyond|ignor|neither|nor|extension|could|would|if)\b")
 
 
+NOVELTY_RE = re.compile(r"(?i)\b(rather than (offering|providing|presenting) (a |an )?(novel|new)\b|not (a|an) (novel|new) (research )?(finding|result|contribution)|"
+                        r"does not (offer|claim|provide) (a |any )?(novel|new)|lacks? (scientific )?novelty)")
+WORDS_FIX = [(re.compile(r"\bsignificantly (alters?|impacts?|affects?|changes?)\b"), lambda m: {"alter": "changes", "alters": "changes", "impact": "affects", "impacts": "affects",
+                                                                                            "affect": "affects", "affects": "affects", "change": "changes", "changes": "changes"}[m.group(1)])]
+
+
 def clean_model_text(text, where=""):
     """Decision paper: deterministic repair of the three things the models keep writing although the prompts forbid them.
     'We plan to evaluate X' becomes 'Future work could evaluate X'; a sentence that states a hypothesis is dropped (the paper
@@ -223,8 +229,10 @@ def clean_model_text(text, where=""):
             continue
         keep = []
         for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line):
-            if HYPO_RE.search(sent) or (drop_mem and MEM_RE.search(sent) and not MEM_OK.search(sent)):
+            if HYPO_RE.search(sent) or NOVELTY_RE.search(sent) or (drop_mem and MEM_RE.search(sent) and not MEM_OK.search(sent)):
                 continue
+            for rx, fn in WORDS_FIX:
+                sent = rx.sub(fn, sent)
             keep.append(PLAN_RE.sub(lambda m: ("Future work could " if m.group(1) == "W" else "future work could ") + m.group(2), sent))
         if keep:
             out.append(" ".join(keep))
