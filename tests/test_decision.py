@@ -236,3 +236,23 @@ def test_extra_dataset_csv_and_cross_dataset_agreement(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         decision.load_extra(bad, tmp_path)
+
+
+def test_clean_model_text_repairs_promises_and_memory_claims():
+    t = ("We hypothesize that this helps. The model maps levels to bytes. We plan to evaluate memory use later. "
+         "It sets memory budgets for the device.\n| a | b |")
+    intro = method.clean_model_text(t, "01_introduction")
+    assert "hypothesize" not in intro and "Future work could evaluate" in intro and "memory budgets" not in intro and "| a | b |" in intro
+    disc = method.clean_model_text(t, "07_discussion-and-limitations")
+    assert "memory budgets" in disc and "hypothesize" not in disc          # memory is only dropped where it would describe the model's inputs
+
+
+def test_lint_memory_only_in_abstract_and_introduction_and_wording_is_a_warning():
+    fise = [{"cite_key": "[A, 2020]", "title": "t", "year": 2020}]
+    md = ("# T\n\nShort text.\n\n## Introduction\n\nBody.\n\n## Discussion and Limitations\n\n"
+          "Memory constraints present a challenge. NIST has standardized algorithms such as FIPS 203.\n\n## References\n\n- [A, 2020] x\n")
+    r = lint.lint(md, fise, "decision")
+    assert not r[lint.PROMISES]
+    bad = md.replace("Short text.", "It handles memory budgets.")
+    assert lint.lint(bad, fise, "decision")[lint.PROMISES]
+    assert not any("standardized algorithms such" in x for x in lint.lint(md, fise, "decision")[lint.TERMS])

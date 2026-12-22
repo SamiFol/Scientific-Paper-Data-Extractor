@@ -165,6 +165,8 @@ def run(topic, venue=None):
                             + "### Reported performance" + text.split("### Reported performance", 1)[1]
                     evidence.save({perf[0]: [perf[3]]})     # the source page is evidence: its numbers are traceable
             text = method.noun_fix(text, config.DOC_NOUN)
+            if config.PAPER_TYPE == "decision":
+                text = method.clean_model_text(text, title_l)
             f.write_text(text, encoding="utf-8")
         if config.PAPER_TYPE == "decision" and title_l == "introduction":
             text = method.add_roadmap(text, [x["title"] for x in body_secs])      # the model's own roadmap omits sections
@@ -181,6 +183,8 @@ def run(topic, venue=None):
         abstract = llm.call(config.MODEL_SMART, prompts.load("writer_abstract", title=title,
                             paper_type=config.PAPER_TYPE, body=body), _system(), max_tokens=2000)
         abstract = method.noun_fix(abstract, config.DOC_NOUN)
+        if config.PAPER_TYPE == "decision":
+            abstract = method.clean_model_text(abstract, "abstract")
         abs_file.write_text(abstract, encoding="utf-8")
 
     if config.PAPER_TYPE == "decision":      # the references list only what is cited: say how many of the sources that is

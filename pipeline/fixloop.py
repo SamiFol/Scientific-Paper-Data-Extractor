@@ -56,6 +56,8 @@ def rewrite(path, issues, fise):
     prompt = prompts.load("fixer_rewrite", issues="\n".join(f"- {i}" for i in issues),
                           sheets=json.dumps(sheets, ensure_ascii=False), section=text)
     new = llm.call(config.MODEL_SMART, prompt, prompts.load("fixer", global_rules=GLOBAL_RULES), max_tokens=config.MAX_OUT_WRITE)
+    if config.PAPER_TYPE == "decision":
+        new = method.clean_model_text(new, path.stem)
     path.write_text(new, encoding="utf-8")
 
 

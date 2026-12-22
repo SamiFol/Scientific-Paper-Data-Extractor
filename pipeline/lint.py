@@ -125,8 +125,6 @@ def table_checks(prose, source_texts, window=160, lookup=None):
 
 
 SECTION_NUM_RE = re.compile(r"\bSections? (\d+|[IVX]+)\b")
-WORDS_RE = re.compile(r"(?i)\b(standardi[sz]ed algorithms|(frequently|often|largely) dominat\w+|dominat\w+ the selection|highly consistent|"
-                      r"significantly (alter|change)\w*)")
 MEMORY_RE = re.compile(r"(?i)\bmemory (budget|constraint|usage|footprint|requirement)s?\b")
 MEMORY_OK = re.compile(r"(?i)\b(not|future|exclud|without|beyond|ignor|neither|nor|extension|could|would|if)\b")
 PROMISE_RE = re.compile(r"(?i)\bwe (plan|intend|will) to (evaluate|test|measure|investigate|compare)|\bwe hypothesi[sz]e\b|\(H\d\)|\bhypothes[ie]s H\d")
@@ -134,6 +132,9 @@ PROMISE_RE = re.compile(r"(?i)\bwe (plan|intend|will) to (evaluate|test|measure|
 TERM_WATCH = [
     (r"\b(hypothesis|hypotheses) H\d\b|\bH[1-3]\b(?=[ ,.)])", "a hypothesis label is used but no hypothesis is stated; state it or drop it"),
     (r"\bML-WE\b", "write MLWE"),
+    (r"(?i)\bset of standardi[sz]ed algorithms", "FALCON and HQC are not covered by the FIPS documents reviewed: say 'the parameter sets evaluated here'"),
+    (r"(?i)\b(frequently|often|largely) dominat\w+|\bdominat\w+ the selection", "'dominate' is a term of the model (a choice better on both criteria): say in how many cells a scheme is selected"),
+    (r"(?i)\bhighly consistent\b|\bsignificantly (alter|change)\w*", "state the numbers (cells that agree, cells that change) instead of this wording"),
     (r"\bEnc/Sign\b", "name the operation: encapsulation (KEM) or signing (signature)"),
     (r"(?i)\b(this (thesis|paper|review|study)|we|our)\b[^.]{0,60}\bsystematic (literature )?review\b", "no systematic search was run"),
     (r"(?i)\b(\d+(\.\d+)?x|(two|three|four|five|ten|\d+(\.\d+)?) times) (faster|slower)\b", "a speed ratio needs its benchmark, platform and operations"),
@@ -175,6 +176,13 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
     if ab and len(ab.group(1).split()) > 250:
         r[ABSTRACT_LONG].append(f"{len(ab.group(1).split())} words (most venues allow 150-250)")
 
+    if paper_type == "decision":                   # memory is not an input of the model: not in the abstract or the introduction
+        for i, part in enumerate(re.split(r"(?m)^##\s+", prose)):
+            title = part.split("\n", 1)[0].strip().lower()
+            if i == 0 or title.startswith("introduction"):
+                for sent in re.split(r"(?<=[.!?])\s+", part):
+                    if MEMORY_RE.search(sent) and not MEMORY_OK.search(sent):
+                        r[PROMISES].append(sent.strip()[:140])
     cited = set()
     for sent in units(prose):
         hedged = bool(HEDGE.search(sent))
@@ -186,8 +194,8 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
 
         if SECTION_NUM_RE.search(sent):             # LaTeX numbers the sections; a number written in prose is usually wrong
             r[SECTION_REFS].append(sent.strip()[:140])
-        if paper_type == "decision" and (PROMISE_RE.search(sent) or WORDS_RE.search(sent) or (MEMORY_RE.search(sent) and not MEMORY_OK.search(sent))):
-            r[PROMISES].append(sent.strip()[:140])     # also: memory presented as a constraint of the model (it is not one)
+        if paper_type == "decision" and PROMISE_RE.search(sent):
+            r[PROMISES].append(sent.strip()[:140])
 
         sent_keys = [k for m in CITE_RE.finditer(sent) for k in cite_parts(m.group(1))]
         for k in sent_keys:

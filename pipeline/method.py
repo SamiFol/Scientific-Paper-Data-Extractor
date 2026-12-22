@@ -201,3 +201,29 @@ def add_roadmap(text, titles):
     body = ", ".join(names[:-1]) + (", and " if len(names) > 1 else "") + names[-1]
     paras.append(f"The remainder of this paper contains the following sections: {body}.")
     return "\n\n".join(paras)
+
+
+PLAN_RE = re.compile(r"\b([Ww])e (?:plan|intend|will) to (evaluate|test|measure|investigate|compare)\b")
+HYPO_RE = re.compile(r"(?i)\bwe hypothesi[sz]e\b|\(H\d\)|\bhypothes[ie]s H\d")
+MEM_RE = re.compile(r"(?i)\bmemory (budget|constraint|usage|footprint|requirement)s?\b")
+MEM_OK = re.compile(r"(?i)\b(not|future|exclud|without|beyond|ignor|neither|nor|extension|could|would|if)\b")
+
+
+def clean_model_text(text, where=""):
+    """Decision paper: deterministic repair of the three things the models keep writing although the prompts forbid them.
+    'We plan to evaluate X' becomes 'Future work could evaluate X'; a sentence that states a hypothesis is dropped (the paper
+    has none); in the abstract and the introduction a sentence that presents memory as something the model uses is dropped."""
+    drop_mem = where.lower().startswith(("abstract", "00_abstract", "01_introduction", "introduction"))
+    out = []
+    for line in text.split("\n"):
+        if not line.strip() or line.lstrip().startswith(("|", "#", "```")):
+            out.append(line)
+            continue
+        keep = []
+        for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line):
+            if HYPO_RE.search(sent) or (drop_mem and MEM_RE.search(sent) and not MEM_OK.search(sent)):
+                continue
+            keep.append(PLAN_RE.sub(lambda m: ("Future work could " if m.group(1) == "W" else "future work could ") + m.group(2), sent))
+        if keep:
+            out.append(" ".join(keep))
+    return "\n".join(out)
