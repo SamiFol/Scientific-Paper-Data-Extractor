@@ -48,6 +48,12 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
 - Background and Related Work must not repeat sentences of the Introduction (the threat of quantum computers, the standards): refer to them
   once in the Introduction only. In Background, give what the sources report that the Introduction does not.
 - Cite two sources in one place as [A et al., 2025; B et al., 2025] with a semicolon, never with a comma.
+- RESULTS may contain "handshake" (a simplified pair model: KEM + signature, chain depth 1 to 3) and, in "cross_dataset", an entry with "own": true
+  (measurements made for this paper with liboqs, with its "size_diffs" against the main table). When they exist, the abstract and the
+  introduction must name them as contributions with their numbers (the range of "premium_pct"; how many sizes of the main table differ from the library and which),
+  and the discussion must say what they do not show (one virtual machine, a simplified handshake with an assumed chain depth, FIPS status only of the reviewed sources).
+  Never describe the measurements as a benchmark of a device or as validation of the model.
+- The abstract has at most 185 words. Body paragraphs are short: the paper has a hard limit of six pages and the code-written sections are long.
 - Key generation time is NOT a constraint or a selection criterion of the model; mention it only as reported and compared.
 - Memory is not a constraint of the model: never write "memory budgets" or "memory constraints" as something the model uses.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it

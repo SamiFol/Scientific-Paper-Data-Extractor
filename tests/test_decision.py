@@ -1,3 +1,4 @@
+import pytest
 import json
 import sys
 from pathlib import Path
@@ -60,7 +61,7 @@ def test_sections_numbers_trace_to_results_and_pass_lint():
     r = experiment()
     r.pop("grid")
     model, ev = decision.sections(r, "paper", first_table=3)
-    assert "Table 3:" in ev and "Table 5:" in ev and "Table 4:" in ev
+    assert "Table 3:" in ev and "Table 4:" in ev and "Handshake extension" in ev and "Table 5:" not in ev
     fise = [{"cite_key": "[Chhetri et al., 2025]", "title": "t", "year": 2025}]
     md = f"# T\n\n## Abstract\n\nShort.\n\n{model}\n{ev}\n## References\n\n- x\n"
     res = lint.lint(md, fise, "decision", results_text=json.dumps(r))
@@ -224,7 +225,7 @@ def test_extra_dataset_csv_and_cross_dataset_agreement(tmp_path):
     base["cross_dataset"] = [cmp_]
     base.pop("grid")
     _, ev = decision.sections(base, "paper", first_table=3)
-    assert "Robustness across performance tables" in ev and "Table 6" in ev
+    assert "Robustness across performance tables" in ev and "Table 5" in ev
     base["cross_dataset"] = []
     assert "Scope of the evidence" in decision.sections(base, "paper", first_table=3)[1]
     (tmp_path / "perf_data" / "x.csv").write_text((tmp_path / "perf_data" / "x.csv").read_text().replace('"[X, 2025]"', "file:xsrc"), encoding="utf-8")
@@ -276,3 +277,44 @@ def test_comma_joined_citations_and_novelty_sentence():
     assert common.split_cites("Chhetri et al., 2025, p. 15") == [("Chhetri et al., 2025", "p. 15")]
     t = method.clean_model_text("Rather than offering a novel research finding, this is a tool. FIPS significantly alters choices.", "abstract")
     assert "novel" not in t and "significantly" not in t and "changes choices" in t
+
+
+def _toy():
+    rows = [("ML-KEM-512", "1", "1", "1", "1", "800", "768"), ("FALCON-512", "1", "1", "2", "3", "900", "700"),
+            ("ML-DSA-44", "1", "1", "5", "7", "1300", "2400")]
+    return decision.algorithms(rows, {"203", "204"})
+
+
+def test_handshake_bytes_and_time_formula_and_fips():
+    algs = _toy()
+    o = {x["pair"]: x for x in decision.handshake_options(algs, 1, 2)}
+    assert o["ML-KEM-512 + FALCON-512"]["bytes"] == 800 + 768 + 2 * 900 + 3 * 700           # pk + ct + d pk + (d+1) sig
+    assert o["ML-KEM-512 + FALCON-512"]["ms"] == 2 + 2 + 3 * 3                              # enc + dec + sign + (d+1) verify
+    assert decision.handshake_pick(list(o.values()))["pair"] == "ML-KEM-512 + FALCON-512"
+    f = decision.handshake_options(algs, 1, 2, need_fips=True)
+    assert [x["pair"] for x in f] == ["ML-KEM-512 + ML-DSA-44"]                              # FALCON has no FIPS flag
+    t = decision.handshake_table(algs)
+    assert len(t) == 9 and all(r["premium_pct"] and r["premium_pct"] > 0 for r in t if r["level"] == 1)
+
+
+def test_own_measurements_need_metadata_and_report_size_differences(tmp_path):
+    d = tmp_path / "perf_data"
+    d.mkdir()
+    (d / "own.csv").write_text("cite_key,page,name,level,keygen_ms,op1_ms,op2_ms,pk_bytes,size_bytes\n"
+                               "own:lib-1,measured,ML-KEM-512,1,0.1,0.2,0.3,800,770\n"
+                               "own:lib-1,measured,FALCON-512,1,0.1,0.2,0.3,897,752\n"
+                               "own:lib-1,measured,ML-DSA-44,2,0.1,0.2,0.3,1312,2420\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="own.json"):
+        decision.load_extra([], tmp_path)
+    meta = {k: "x" for k in decision.OWN_META}
+    meta.update(version="1", min_seconds=1, min_runs=10, message_bytes=1024)
+    (d / "own.json").write_text(json.dumps(meta), encoding="utf-8")
+    ex = decision.load_extra([], tmp_path)
+    assert ex[0]["own"] and ex[0]["algs"][0]["name"] == "ML-KEM-512"
+    rows = [("ML-KEM-512", "1", "1", "1", "1", "800", "768"), ("FALCON-512", "1", "1", "2", "3", "897", "666"),
+            ("ML-DSA-44", "1", "1", "5", "7", "1312", "2420")]
+    prim = decision.algorithms(rows, {"203", "204"})
+    c = decision.compare_datasets(prim, ex, {"203", "204"})[0]
+    got = {(x["name"], x["field"], x["main"], x["other"]) for x in c["size_diffs"]}
+    assert got == {("ML-KEM-512", "ciphertext", 768, 770), ("FALCON-512", "signature", 666, 752), ("ML-DSA-44", "level", 1, 2)}
+    assert c["own"] and c["handshake"]["total"] == 6

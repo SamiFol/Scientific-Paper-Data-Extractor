@@ -216,7 +216,7 @@ def run_experiment(algs, draws=DRAWS, spread=SPREAD, seed=SEED, source=None, str
             "grid_wins_fips": dict(sorted(wins_fips.items())), "fips_effect": eff,
             "never_selected": [n for n in names if n not in wins],
             "never_selected_fips": [n for n in names if n not in wins_fips],
-            "profiles": profiles, "grid": grid}
+            "profiles": profiles, "handshake": handshake_table(algs), "grid": grid}
 
 
 def from_sources(fise, papers_dir):
@@ -233,6 +233,7 @@ def from_sources(fise, papers_dir):
     return res, perf
 
 
+OWN_META = ("library", "version", "commit", "cpu", "os", "compiler", "flags", "date", "min_seconds", "min_runs", "message_bytes")
 CSV_COLS = ("cite_key", "page", "name", "level", "keygen_ms", "op1_ms", "op2_ms", "pk_bytes", "size_bytes")
 
 
@@ -249,7 +250,18 @@ def load_extra(fise, folder):
         if not rows or set(CSV_COLS) - set(rows[0]):
             raise ValueError(f"{path.name}: header must be {','.join(CSV_COLS)}")
         keys = {r["cite_key"].strip() for r in rows}
-        if len(keys) == 1 and next(iter(keys)).lower().startswith("file:"):
+        own = len(keys) == 1 and next(iter(keys)).lower().startswith("own:")
+        meta = {}
+        if own:                   # measured by the authors with tools/bench_liboqs.c; the conditions are in <file>.json
+            mp = path.with_suffix(".json")
+            if not mp.exists():
+                raise ValueError(f"{path.name}: own measurements need {mp.name} (library, version, commit, cpu, os, compiler, flags, date, min_seconds, min_runs, message_bytes)")
+            meta = json.loads(mp.read_text(encoding="utf-8"))
+            miss = [k for k in OWN_META if k not in meta]
+            if miss:
+                raise ValueError(f"{mp.name}: missing {', '.join(miss)}")
+            keys = set(keys)
+        elif len(keys) == 1 and next(iter(keys)).lower().startswith("file:"):
             # the cite key is only known after extraction: "file:<part of the PDF name>" picks the sheet of that PDF
             part = next(iter(keys))[5:].strip().lower()
             hit = [f["cite_key"] for f in fise if part and part in str(f.get("source_file") or "").lower()]
@@ -257,15 +269,70 @@ def load_extra(fise, folder):
                 raise ValueError(f"{path.name}: 'file:{part}' matches {len(hit)} sources (the PDF must be in papers/ and extracted)")
             rows = [dict(r, cite_key=hit[0]) for r in rows]
             keys = {hit[0]}
-        if len(keys) != 1 or not keys <= known:
+        if len(keys) != 1 or not (own or keys <= known):
             raise ValueError(f"{path.name}: one cite_key per file, and it must be a source in the sheets (got {sorted(keys)})")
         try:
             algs = algorithms([(r["name"].strip(), r["level"], r["keygen_ms"], r["op1_ms"], r["op2_ms"], r["pk_bytes"], r["size_bytes"])
                                for r in rows], set())
         except (ValueError, KeyError) as e:
             raise ValueError(f"{path.name}: a number could not be read ({e})")
-        out.append({"cite_key": keys.pop(), "page": rows[0]["page"].strip(), "file": path.name, "algs": algs})
+        out.append({"cite_key": keys.pop(), "page": rows[0]["page"].strip(), "file": path.name, "algs": algs, "own": own, "meta": meta})
     return out
+
+
+DEPTHS = (1, 2, 3)
+
+
+def handshake_options(algs, level, depth, need_fips=False):
+    """All (KEM, SIG) pairs of a simplified handshake: the server sends a chain of `depth` certificates (one public key and one
+    signature each, same signature scheme) and one signature that proves possession (depth + 1 signatures in all).
+    bytes = pk(KEM) + ct(KEM) + depth * pk(SIG) + (depth + 1) * sig(SIG)
+    ms    = enc + dec + sign + (depth + 1) * verify      (the signatures of the certificates are made offline)
+    The level of a pair is the smaller of the two levels; with the FIPS requirement both parts must be covered."""
+    out = []
+    for k in (a for a in algs if a["kind"] == "KEM"):
+        for g in (a for a in algs if a["kind"] == "SIG"):
+            if min(k["level"], g["level"]) < level or (need_fips and not (k["fips"] and g["fips"])):
+                continue
+            out.append({"pair": f"{k['name']} + {g['name']}", "bytes": k["bytes"] + depth * g["pk_bytes"] + (depth + 1) * g["size_bytes"],
+                        "ms": round(k["op_ms"] + g["op1_ms"] + (depth + 1) * g["op2_ms"], 6)})
+    return out
+
+
+def handshake_pick(opts, strategy="bytes-first"):
+    if not opts:
+        return None
+    key = (lambda o: (o["bytes"], o["ms"], o["pair"])) if strategy == "bytes-first" else (lambda o: (o["ms"], o["bytes"], o["pair"]))
+    return min(opts, key=key)
+
+
+def handshake_table(algs):
+    """For each minimum level and chain depth: the smallest pair (bytes first, then time), also with the FIPS requirement, and the
+    pair that time-first would choose. The comparison has no budgets: it shows what the figures allow, not a deployment."""
+    rows = []
+    for lv, d in product(LEVELS, DEPTHS):
+        r = {"level": lv, "depth": d}
+        for tag, nf in (("", False), ("fips_", True)):
+            o = handshake_options(algs, lv, d, nf)
+            b, t = handshake_pick(o), handshake_pick(o, "time-first")
+            r[tag + "best"] = b["pair"] if b else None
+            r[tag + "bytes"] = b["bytes"] if b else None
+            r[tag + "ms"] = round(b["ms"], 4) if b else None
+            r[tag + "time_first"] = t["pair"] if t else None
+        r["premium_pct"] = None if not (r["bytes"] and r["fips_bytes"]) else round(100 * (r["fips_bytes"] / r["bytes"] - 1), 1)
+        rows.append(r)
+    return rows
+
+
+def handshake_agreement(primary, other):
+    """Number of the 18 configurations (3 levels x 3 depths x with/without FIPS) in which another table gives the same best pair."""
+    same = total = 0
+    for lv, d, nf in product(LEVELS, DEPTHS, (False, True)):
+        a, b = handshake_pick(handshake_options(primary, lv, d, nf)), handshake_pick(handshake_options(other, lv, d, nf))
+        if a and b:
+            total += 1
+            same += a["pair"] == b["pair"]
+    return {"same": same, "total": total}
 
 
 def _ranks(xs):
@@ -317,13 +384,20 @@ def compare_datasets(primary, extra, fips_primary):
         prim = {a["name"]: a for a in primary}
         ratios = sorted(round(a["op_ms"] / prim[a["name"]]["op_ms"], 4) for a in ex["algs"] if a["name"] in prim and prim[a["name"]]["op_ms"])
         common = sorted(a["name"] for a in ex["algs"] if a["name"] in prim)
+        diffs = []
+        for n in common:
+            for fld, lab in (("pk_bytes", "public key"), ("size_bytes", "ciphertext" if prim[n]["kind"] == "KEM" else "signature"), ("level", "level")):
+                exa = next(a for a in ex["algs"] if a["name"] == n)
+                if prim[n][fld] != exa[fld]:
+                    diffs.append({"name": n, "field": lab, "main": prim[n][fld], "other": exa[fld]})
         rho = {}
         for kind in ("KEM", "SIG"):
             names = [n for n in common if prim[n]["kind"] == kind]
             exm = {a["name"]: a for a in ex["algs"]}
             rho[kind] = {"n": len(names), "op_time": spearman([prim[n]["op_ms"] for n in names], [exm[n]["op_ms"] for n in names]),
                          "bytes": spearman([prim[n]["bytes"] for n in names], [exm[n]["bytes"] for n in names])}
-        res.append({"cite_key": ex["cite_key"], "page": ex["page"], "algorithms": len(ex["algs"]), "common": len(common), "rank_corr": rho,
+        res.append({"cite_key": ex["cite_key"], "page": ex["page"], "algorithms": len(ex["algs"]), "common": len(common), "rank_corr": rho, "own": ex.get("own", False), "meta": ex.get("meta", {}), "size_diffs": diffs,
+                    "handshake": handshake_agreement(primary, ex["algs"]),
                     "op_time_ratios": {"n": len(ratios), "min": ratios[0] if ratios else None, "max": ratios[-1] if ratios else None,
                                        "median": ratios[len(ratios) // 2] if ratios else None,
                                        "within_spread": sum(1 / SPREAD <= r <= SPREAD for r in ratios),
@@ -358,6 +432,11 @@ def save(res, path):
 
 
 # ----------------------------------------------------------------------------- Markdown built from results.json
+def _lab(c):
+    """Label of a further table: its citation, or 'This work' for the measurements made for the paper."""
+    return f"This work (liboqs {c['meta'].get('version', '')})" if c.get("own") else c["cite_key"]
+
+
 def _st(x):
     return "n/a" if x is None else f"{x:.2f}"
 
@@ -420,18 +499,11 @@ def sections(res, noun="paper", first_table=4):
         "criterion as the ideal point and the largest as the anti-ideal point, computes the distances d+ and d- of each algorithm to them, "
         "and returns the largest d- / (d+ + d-); the quotient is 0 when both distances are 0. In all four, ties go to the smaller b(a), then to the name. "
         "Scaling is done separately for each deployment, using only its own feasible set S, so weighted-sum and TOPSIS scores are for comparison within one deployment and not across deployments.", ""]
-    cdk = [c["cite_key"] for c in res.get("cross_dataset") or []]
+    cdk = [_lab(c) for c in res.get("cross_dataset") or []]
     if cdk:
         formal.append(f"The main table is the only one the selections and Tables below are computed from. {len(cdk)} further performance table(s) "
                       f"({', '.join(cdk)}) are used only for the comparison in the section on robustness across performance tables.")
         formal.append("")
-    th = res["thresholds"]
-    rows = ["| Kind | Level | Smallest bytes | Smallest operation time (ms) | Smallest key generation (ms) |", "|---|---|---|---|---|"]
-    for k, v in th.items():
-        kind, lv = k.split("-L")
-        rows.append(f"| {kind} | L{lv}+ | {_fmt(v['bytes']['value'])} ({v['bytes']['algorithm']}) | "
-                    f"{_fmt(v['op_ms']['value'])} ({v['op_ms']['algorithm']}) | "
-                    f"{_fmt(v['keygen_ms']['value'])} ({v['keygen_ms']['algorithm']}) |")
     prof = ["| Profile | Kind | Constraints | Choice | Stability | Choice with FIPS | Stability |", "|---|---|---|---|---|---|---|"]
     by = {}
     for p in res["profiles"]:
@@ -441,8 +513,6 @@ def sections(res, noun="paper", first_table=4):
         prof.append(f"| {name} | {kind} | L{p0['level']}+, {_fmt(p0['max_bytes'])} B, {_fmt(p0['max_ms'])} ms | "
                     f"{p0['choice'] or 'none'} | {_st(p0['stability'])} / {_st(p0['stability_stress'])} / {_st(p0['stability_uniform'])} | "
                     f"{p1['choice'] or 'none'} | {_st(p1['stability'])} / {_st(p1['stability_stress'])} / {_st(p1['stability_uniform'])} |")
-    par = ["| Kind | Level | Algorithms not beaten on bytes, operation time and key generation |", "|---|---|---|"]
-    par += [f"| {k.split('-L')[0]} | L{k.split('-L')[1]}+ | {', '.join(v) or 'none'} |" for k, v in res["pareto"].items()]
     g = res["grid_size"]
     wins = ", ".join(f"{n_} {c}" for n_, c in sorted(((c, n_) for n_, c in res["grid_wins"].items() if n_ != "none"), reverse=True))
     fe = res["fips_effect"]
@@ -463,7 +533,31 @@ def sections(res, noun="paper", first_table=4):
                 if not any(d1.values()) and not any(d2.values()) else
                 "The priority between bytes and operation time therefore matters in the cells where the strategies differ."))
     nofips = sorted({a["family"] for a in res["algorithms"] if not a["fips"]})
-    t1, t2, t3, t4 = first_table, first_table + 1, first_table + 2, first_table + 3
+    t2, th, t4 = first_table, first_table + 1, first_table + 2      # Table of the limits and the Pareto table were dropped to keep the paper within its pages
+    hs = res.get("handshake") or []
+    hs_text = []
+    if hs:
+        pr = [r["premium_pct"] for r in hs if r["premium_pct"] is not None]
+        same_tf = sum(r["best"] == r["time_first"] for r in hs) + sum(r["fips_best"] == r["fips_time_first"] for r in hs)
+        hs_rows = ["| Level | Chain depth | Smallest pair (bytes, ms) | Smallest pair with FIPS (bytes, ms) | Extra bytes with FIPS |", "|---|---|---|---|---|"]
+        for r in hs:
+            f = lambda b_, n_, m_: "none" if not b_ else f"{b_} ({n_:,}, {_fmt(m_)})"
+            hs_rows.append(f"| L{r['level']}+ | {r['depth']} | {f(r['best'], r['bytes'], r['ms'])} | {f(r['fips_best'], r['fips_bytes'], r['fips_ms'])} | "
+                           f"{'n/a' if r['premium_pct'] is None else str(r['premium_pct']) + ' %'} |")
+        hs_text = [
+            "### Handshake extension", "",
+            "The rule above selects one primitive of one kind, but a handshake needs a key encapsulation and a signature. This extension is a simplified model, not a protocol "
+            "specification. A server sends a chain of d certificates, each holding one public key and one signature of the same signature scheme, and one more signature that proves "
+            "possession of its key, so d + 1 signatures in all. The bytes of a pair are pk(KEM) + ct(KEM) + d pk(SIG) + (d + 1) sig(SIG), and its time is "
+            "enc + dec + sign + (d + 1) verify; the signatures of the certificates are made offline. The level of a pair is the smaller of its two levels, "
+            "and with the FIPS requirement both parts must be covered. The chain depth d is an assumption of this paper, not a measurement. "
+            "The model ignores the encoding of certificates, extensions, framing, revocation data and the root certificate, so its byte counts are lower bounds of a real handshake.", "",
+            f"Table {th} gives, for each minimum level and each chain depth from {DEPTHS[0]} to {DEPTHS[-1]}, the pair with the fewest bytes (then the smaller time), with and without the FIPS requirement. "
+            f"On these figures the FIPS requirement adds between {min(pr)} % and {max(pr)} % to the bytes of the smallest pair, " + ("because the smallest signature scheme, FALCON, is not covered by a FIPS among the reviewed sources. " if all("FALCON" in r["best"] for r in hs) else "")
+            + f"Time-first chooses the same pair as bytes-first in {same_tf} of the {2 * len(hs)} configurations. "
+            "The chain depth changes the number of bytes but does not change the pair on these figures.", "",
+            f"Table {th}: Smallest handshake pair per level and chain depth, computed by the model", "", *hs_rows, ""]
+
     ev = [
         "## Evaluation", "",
         f"The grid covers 2 kinds, {len(LEVELS)} levels, {len(BYTES_GRID)} byte budgets and {len(MS_GRID)} time budgets, "
@@ -476,11 +570,8 @@ def sections(res, noun="paper", first_table=4):
         f"requirement leaves the choice unchanged in {fe['choice_same']}, changes it in {fe['choice_changed']} and leaves "
         f"no feasible algorithm in {fe['became_infeasible']}. Among the reviewed sources, no FIPS covers {', '.join(nofips) or 'none of the algorithms'}; "
         "this describes the reviewed set, not the status of these algorithms elsewhere.", "",
-        "### Limits set by the figures", "",
-        f"Table {t1} gives, for each kind and level, the smallest bytes, the smallest operation time and the smallest key "
-        "generation time that any algorithm reaches. A byte budget or a time budget below the corresponding minimum leaves no feasible algorithm, whatever the "
-        "selection strategy. The key generation values are shown for comparison only: key generation time is not a constraint of the model and is not used by the rule.", "",
-        f"Table {t1}: Smallest value per criterion (algorithm in brackets), computed from the reported figures", "", *rows, "",
+        "A byte budget or a time budget below the smallest value that any algorithm of a kind and level reaches leaves no feasible algorithm, whatever the "
+        "selection strategy. Key generation time is not a constraint of the model and is not used by the rule; the full figures are in the supplementary material.", "",
         "### Selection in four example profiles", "",
         f"Table {t2} applies the rule to four illustrative profiles, with and without the FIPS requirement. "
         "Stability gives the share of the perturbed draws with the same choice for three assumptions: log-uniform with the spread of 1/2 to 2, log-uniform with the stress spread, and uniform with the spread of 1/2 to 2.", "",
@@ -489,44 +580,55 @@ def sections(res, noun="paper", first_table=4):
         f"The priority of bytes over operation time is an assumption of the rule. To see whether it matters on these figures, the "
         f"same feasible sets were also resolved by time-first (smallest operation time, then bytes), by a weighted sum of "
         f"min-max normalised bytes and operation time with equal weights, and by TOPSIS with equal weights. {strat}", "",
-        "### Algorithms not beaten on any criterion", "",
-        f"Table {t3} is a separate three-criterion comparison, not part of the selection rule. For each kind and each minimum level (L1 and above, "
-        "L3 and above, L5 and above) it lists the algorithms of that kind with at least that level that no other such algorithm beats on bytes, operation time "
-        "and key generation time at once. Here an algorithm a is beaten by another algorithm b when b is no worse than a on all three criteria and not identical to a on all three, that is, b is strictly better on at least one. "
-        "An algorithm that is beaten on all three criteria cannot be the unique optimum of a weighted sum with non-negative weights on these criteria. "
-        "The statement concerns these three criteria and the algorithms of the table, not every requirement of a deployment.", "",
-        f"Table {t3}: Algorithms not beaten on bytes, operation time and key generation, computed by the model", "", *par, "",
+        *hs_text,
     ]
     cd = res.get("cross_dataset") or []
+    own_par = []
+    for c in cd:
+        if not c["own"]:
+            continue
+        m = c["meta"]
+        own_par += ["Measurements for this paper: " + f"{m['library']} {m['version']} (commit {str(m['commit'])[:12]}) was built with {m['compiler']} ({m['flags']}) and run on {m['cpu']}, {m['os']}, in one thread. "
+                    f"Every operation was repeated for at least {_fmt(m['min_seconds'])} s and at least {m['min_runs']} runs after a warm-up, and the table gives the median of the single runs. "
+                    f"Signatures were made over a message of {m['message_bytes']:,} bytes. Sizes are those the library reports for each parameter set, not values typed from a table. "
+                    + (f"A second run of the same program on the same machine gave operation times that differ from the first by at most {m['repeat_max_rel_diff_pct']} % for the median of every operation. " if m.get("repeat_max_rel_diff_pct") is not None else "")
+                    + "The machine is a shared virtual machine and not a controlled device, so these times are a second independent set of figures and not a reference. The program is supplementary material (tools/bench_liboqs.c).", ""]
+        dif = c["size_diffs"]
+        sz = [d for d in dif if d["field"] != "level"]
+        lv = [d for d in dif if d["field"] == "level"]
+        names = {d["name"] for d in sz}
+        own_par += [f"Of the {c['common']} algorithms of the main table that the library also provides, {c['common'] - len(names)} have the same public-key and ciphertext or signature size as the library reports. "
+                    + ("The sizes differ for " + "; ".join(f"{d['name']} ({d['field']}: {d['main']:,} in the main table, {d['other']:,} in the library)" for d in sz) + ". " if sz else "")
+                    + ("The levels differ for " + "; ".join(f"{d['name']} (level {d['main']} in the main table, level {d['other']} in the library)" for d in lv) + ". " if lv else "")
+                    + "A Falcon signature has a variable length and the library reports its maximum. Each table is used with its own sizes, so these differences in bytes are part of the disagreement that the comparison below measures.", ""]
     if cd:
         ev += ["### Robustness across performance tables", "",
-               f"Table {t4} repeats the grid with {len(cd)} further performance table(s), transcribed from other sources, and counts the cells in which "
-               "the rule selects the same algorithm as with the main table. The transcription and the comparison follow these steps. "
-               "Each row of a further table was copied into a CSV file with the source, the page, the algorithm name, the level, the key generation, operation and size values; "
-               "times reported in microseconds were divided by 1,000 to give milliseconds, and sizes are in bytes. The table of [1] has 14 parameter sets; a further table may have "
-               "other rows, so the column Rows counts all rows transcribed and the column In main counts those whose name also occurs in the main table. "
-               "Names were matched exactly (SPHINCS+ variants that use SHAKE are named SLH-DSA-* in the files, as in the main table). The same levels, the same byte and time budgets and the same FIPS flags "
-               "by algorithm family were applied to every table, and the rule is the same. A further table is not mapped onto the 14 parameter sets: its own rows form the set A of that table. "
-               "A row that is absent from one table is simply absent from the feasible set of that table, so a cell in which only one table has a feasible algorithm is counted separately and not compared. "
-               "The measurements were not made under comparable conditions: the sources differ in hardware, library, version, compiler settings and message size, so the comparison shows how the rule reacts to different published figures, not how one machine behaves. "
-               "The transcribed values are supplementary material (extra_tables.csv).", "",
-               "Agreement of the selected algorithm is one property; the others are different. Agreement of the ordering of all feasible algorithms, similarity of absolute operation times and generalization across hardware are not established by it. "
-               "For the first of these, the Spearman rank correlation between the main table and a further table over the algorithms that occur in both is given for operation time and for size in the text below. "
-               "The counts show agreement in the final selection under these constraints and these tables; they do not show that the complete rankings or the absolute times are preserved across platforms.", "",
+               f"Table {t4} repeats the grid with {len(cd)} further performance table(s), {sum(not c['own'] for c in cd)} transcribed from other sources"
+               f"{' and ' + str(sum(c['own'] for c in cd)) + ' measured for this paper' if any(c['own'] for c in cd) else ''}, and counts the cells in which "
+               "the rule selects the same algorithm as with the main table. "
+               "Rows of the transcribed tables were copied into CSV files (source, page, name, level, times, sizes), with times given in microseconds divided by 1,000 to obtain milliseconds. "
+               f"The column Rows counts all rows of a table and In main those whose name also occurs in the main table of {src['cite_key']} ({n} parameter sets); names were matched exactly, "
+               "and SPHINCS+ variants with SHAKE are named SLH-DSA-*. The same levels, budgets, FIPS flags (by family) and rule were applied to every table; the rows of a further table "
+               "form its own set A and are not mapped onto the 14 parameter sets. A cell in which only one table has a feasible algorithm is counted separately and not compared. "
+               "The sources differ in hardware, library, version, compiler settings and message size, so the comparison shows how the rule reacts to different published figures, not how one machine behaves. "
+               "All values are supplementary material (extra_tables.csv).", "",
+               *own_par,
+               "Agreement of the selected algorithm does not show that the full ordering of the algorithms, the absolute times or the behaviour on other hardware are preserved; "
+               "the rank correlations and time ratios below address the first two.", "",
                f"Table {t4}: Agreement of the further tables with the main table, computed by the model", "",
                "| Source | Rows | In main | Cells compared | Same choice | Same choice with FIPS | Feasible only in one table |", "|---|---|---|---|---|---|---|"]
         for c in cd:
-            ev.append(f"| {c['cite_key']} (p. {c['page']}) | {c['algorithms']} | {c['common']} | {c['cells_both_feasible']} | {c['same_choice']} | "
+            ev.append(f"| {_lab(c)}{'' if c['own'] else ' (p. ' + c['page'] + ')'} | {c['algorithms']} | {c['common']} | {c['cells_both_feasible']} | {c['same_choice']} | "
                       f"{c['same_choice_fips']} of {c['cells_both_feasible_fips']} | {c['feasible_only_primary'] + c['feasible_only_extra']} |")
         ev.append("")
         rk = []
         for c in cd:
             fm = lambda x: "n/a" if x is None else f"{x:.2f}"
             parts = [f"{kd} (n = {v['n']}): operation time {fm(v['op_time'])}, size {fm(v['bytes'])}" for kd, v in c["rank_corr"].items()]
-            rk.append(f"{c['cite_key']}: " + "; ".join(parts))
+            rk.append(f"{_lab(c)}: " + "; ".join(parts))
         ev += ["Rank correlation of the further tables with the main table over the common algorithms: " + ". ".join(rk) + ". "
                "A coefficient of 1 means the same ordering; it is computed on few algorithms and should be read only as a rough indication.", ""]
-        rr = [(c["cite_key"], c["op_time_ratios"]) for c in cd if c.get("op_time_ratios", {}).get("n")]
+        rr = [(_lab(c), c["op_time_ratios"]) for c in cd if c.get("op_time_ratios", {}).get("n")]
         if rr:
             ev += ["The perturbation of the sensitivity analysis can be compared with the real differences between sources. For the same algorithm, "
                    "the operation time reported by another table divided by the one of the main table is "

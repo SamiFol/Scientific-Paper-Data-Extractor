@@ -52,20 +52,13 @@ def review_method(fise, plan="", noun="thesis", table=True, cited=None):
           if cited is not None and cited != len(fise) else "The sources are listed in the references.")), "",
         *([f"Table 1: Sources reviewed in this {noun} (all entries come from the source files themselves).", "", *rows, ""]
           if table else []),
-        "Each source was processed in the same way. Its text was extracted from the PDF into a structured sheet "
-        "(problem, method, reported results, limitations, definitions). While a section was written, passages "
-        "relevant to it were retrieved from the PDF text by semantic search and given to the writing step together "
-        "with the sheets. Every number in a sentence that cites a source, and every number in a table row, was then "
-        "checked automatically against the cited source (sheet or PDF passage), and every claim was reviewed against "
-        "the sheets. The sheets were written by a language model from the extracted PDF text; the check of the numbers is a deterministic "
-        "match against the extracted text, not against the printed page, and the review of the claims is again done by a language model. "
-        "These checks reduce errors but do not guarantee that an extraction or a transcription is correct. Page numbers in citations refer to the page index of the PDF file, which can differ from the "
-        "printed page number.", "",
-        "The method has limits. The set of sources is small and was not obtained by a systematic search, so "
-        "omissions are likely; the extraction and the retrieval are automatic and can miss or misread a passage; "
-        "values from different sources are compared only when the source states the same unit, operation and setting; "
-        "and the review is not replicated by a second reader. Where a source reports its own review method or its own "
-        "counts, this " + noun + " cites them as that source's findings, not as its own procedure.",
+        "Each source was processed in the same way. A language model wrote a structured sheet (problem, method, results, limitations) from the extracted PDF text; "
+        "while a section was written, relevant passages were retrieved from the PDF text by semantic search. Every number in a sentence that cites a source, and every number in a table row, "
+        "was checked by a deterministic match against the extracted text (not the printed page), and the claims were reviewed by a language model. "
+        "These checks reduce errors but do not guarantee that an extraction or a transcription is correct. Page numbers in citations refer to the page index of the PDF file.", "",
+        "The set of sources is small and was not obtained by a systematic search, so omissions are likely; extraction and retrieval are automatic and can miss or misread a passage; "
+        "values from different sources are compared only when the source states the same unit, operation and setting; and no second reader replicated the review. "
+        "Where a source reports its own review method or counts, they are cited as that source's findings.",
     ]) + "\n"
 
 

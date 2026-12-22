@@ -21,3 +21,8 @@ Files now here
   the related work, but its tables are not a safe data source.
 
 The model's FIPS flag follows the algorithm family (ML-KEM, ML-DSA, SLH-DSA covered when FIPS 203/204/205 are among the sources), not the table.
+
+own_liboqs.csv + own_liboqs.json
+  Measurements made for the paper with tools/bench_liboqs.c (liboqs 0.17.0, see tools/README_bench.md). cite_key "own:..." marks
+  them as the authors' own: no source sheet is needed, but the .json next to the CSV must give library, version, commit, cpu, os,
+  compiler, flags, date, min_seconds, min_runs, message_bytes. Replace both with a run on your own machine if you can.
