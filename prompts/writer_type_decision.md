@@ -57,6 +57,9 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
 - Say plainly in the Introduction that the selection rule itself is a filter followed by a sort, and name what the paper adds to it: the formal
   definition, the computed grid and its FIPS effect, the check that four strategies agree and why (dominance), the handshake extension,
   and the comparison of the same rule across several performance tables. Do not claim that the rule is more than that.
+- If RESULTS contain "empirical" (source resampling and a worst-case rule over the tables), report in the abstract and in the discussion: the mean stability
+  and how many cells stay below 0.90, and what the worst-case rule changes (cells without a choice). Present these as findings about the dependence on the source
+  of the figures, and say that they mix different machines. They replace the assumed spread as the main evidence of sensitivity; the assumed spreads stay as a check.
 - Key generation time is NOT a constraint or a selection criterion of the model; mention it only as reported and compared.
 - Memory is not a constraint of the model: never write "memory budgets" or "memory constraints" as something the model uses.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it

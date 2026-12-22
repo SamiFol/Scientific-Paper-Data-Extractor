@@ -330,3 +330,16 @@ def test_prune_bib_keeps_cited_and_fixes_year_keys():
     assert dropped == 1 and renamed == {"meyer2024": "meyer2025"}
     assert "vaswani" not in b2 and "meyer2025," in b2 and "[Meyer, 2025]" in b2
     assert r"\cite{meyer2025}" in t2 and r"\cite[p. 3]{ok2020,meyer2025}" in t2
+
+
+def test_empirical_resampling_and_worst_case_use_the_other_tables():
+    main = _toy()
+    slow = [dict(a, op_ms=a["op_ms"] * 100, op1_ms=a["op1_ms"] * 100, op2_ms=a["op2_ms"] * 100) for a in main]
+    dr = decision.empirical_draws(main, [slow], 50, 1)
+    assert len(dr) == 50 and {d["FALCON-512"][1] for d in dr} == {main[1]["op_ms"], slow[1]["op_ms"]}
+    assert decision.empirical_draws(main, [slow], 50, 1) == dr                                  # seeded
+    wc = decision.worst_case(main, [slow])
+    assert wc["algorithms"] == 3 and wc["cells"] > 0 and wc["same"] + wc["changed"] + wc["infeasible"] == wc["cells"]
+    assert wc["infeasible"] > 0                                                                   # a time budget met only by the fast table
+    g = decision.grid_stability(main, dr)
+    assert 0 < g["mean"] <= 1 and g["min"] <= g["mean"]

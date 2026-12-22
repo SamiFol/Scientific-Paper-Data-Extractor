@@ -127,6 +127,62 @@ def _draws(algs, n, spread, seed, dist="loguniform"):
     return out
 
 
+def empirical_draws(primary, tables, n, seed):
+    """Source resampling: in each draw every algorithm of the main table takes its key generation time and its two operation times from ONE table
+    chosen at random among the tables that contain it (the main table or a further one), independently of the other algorithms. This replaces the
+    assumed spread by the differences that sources really show. Sizes are not drawn."""
+    rng = random.Random(seed)
+    src = {a["name"]: [a] + [b for t in tables for b in t if b["name"] == a["name"]] for a in primary}
+    out = []
+    for _ in range(n):
+        d = {}
+        for name, cands in src.items():
+            c = rng.choice(cands)
+            d[name] = (c["keygen_ms"], c["op_ms"])
+        out.append(d)
+    return out
+
+
+def worst_case(primary, tables):
+    """Rule on the worst values over all tables: only algorithms present in every table; bytes and operation time are the largest
+    of the tables, the level the smallest. Compared with the main table cell by cell."""
+    names = set(a["name"] for a in primary)
+    for t in tables:
+        names &= {a["name"] for a in t}
+    merged = []
+    for a in primary:
+        if a["name"] not in names:
+            continue
+        rows = [a] + [b for t in tables for b in t if b["name"] == a["name"]]
+        merged.append(dict(a, bytes=max(r["bytes"] for r in rows), op_ms=max(r["op_ms"] for r in rows), level=min(r["level"] for r in rows)))
+    out = {"algorithms": len(merged), "cells": 0, "same": 0, "changed": 0, "infeasible": 0, "cells_fips": 0, "same_fips": 0, "changed_fips": 0, "infeasible_fips": 0, "extra_bytes_pct": []}
+    for kind, lv, b, t in product(("KEM", "SIG"), LEVELS, BYTES_GRID, MS_GRID):
+        for fips, sfx in ((False, ""), (True, "_fips")):
+            c = pick(feasible(primary, kind, lv, b, t, fips))
+            if not c:
+                continue
+            w = pick(feasible(merged, kind, lv, b, t, fips))
+            out["cells" + sfx] += 1
+            out["same" + sfx if w == c else "infeasible" + sfx if w is None else "changed" + sfx] += 1
+            if w and w != c and not fips:
+                m = {a["name"]: a for a in merged}
+                pm = {a["name"]: a for a in primary}
+                out["extra_bytes_pct"].append(round(100 * (m[w]["bytes"] / pm[c]["bytes"] - 1), 1))
+    ex = sorted(out["extra_bytes_pct"])
+    out["extra_bytes_pct"] = {"n": len(ex), "median": ex[len(ex) // 2] if ex else None, "max": ex[-1] if ex else None}
+    return out
+
+
+def grid_stability(algs, draws):
+    """Mean and minimum of the stability over all grid cells that have a feasible algorithm (without the FIPS requirement)."""
+    vals = []
+    for kind, lv, b, t in product(("KEM", "SIG"), LEVELS, BYTES_GRID, MS_GRID):
+        c = pick(feasible(algs, kind, lv, b, t))
+        if c:
+            vals.append(stability(algs, draws, kind, lv, b, t, False, c))
+    return {"cells": len(vals), "mean": round(sum(vals) / len(vals), 3), "min": round(min(vals), 3), "cells_below_090": sum(v < 0.9 for v in vals)}
+
+
 def stability(algs, draws, kind, level, max_bytes, max_ms, need_fips, chosen):
     """Share of draws in which the same algorithm is chosen. A cell with no feasible algorithm has no choice to keep,
     so it has no stability value (None); counting it as stable would inflate the table."""
@@ -229,7 +285,14 @@ def from_sources(fise, papers_dir):
     fips = {n for n in FIPS_OF.values() if any(f"FIPS {n}" in (f.get("title") or "") or f"fips{n}" in str(f.get("source_file") or "").lower() for f in fise)}
     algs = algorithms(rows, fips)
     res = run_experiment(algs, source={"cite_key": key, "page": page, "fips_in_sources": sorted(fips)})
-    res["cross_dataset"] = compare_datasets(algs, load_extra(fise, papers_dir), fips)
+    extra = load_extra(fise, papers_dir)
+    res["cross_dataset"] = compare_datasets(algs, extra, fips)
+    if extra:
+        tabs = [ex["algs"] for ex in extra]
+        dr = empirical_draws(algs, tabs, 300, SEED + 3)
+        res["empirical"] = {"draws": 300, "tables": len(tabs) + 1, **grid_stability(algs, dr), "worst_case": worst_case(algs, tabs)}
+        for p in res["profiles"]:
+            p["stability_empirical"] = _r3(stability(algs, dr, p["kind"], p["level"], p["max_bytes"], p["max_ms"], p["need_fips"], p["choice"]))
     return res, perf
 
 
@@ -437,6 +500,11 @@ def _lab(c):
     return f"This work (liboqs {c['meta'].get('version', '')})" if c.get("own") else c["cite_key"]
 
 
+def _stv(p):
+    v = [p["stability"], p["stability_stress"], p["stability_uniform"]] + ([p["stability_empirical"]] if "stability_empirical" in p else [])
+    return " / ".join(_st(x) for x in v)
+
+
 def _st(x):
     return "n/a" if x is None else f"{x:.2f}"
 
@@ -511,8 +579,8 @@ def sections(res, noun="paper", first_table=4):
     for (name, kind), d in by.items():
         p0, p1 = d[False], d[True]
         prof.append(f"| {name} | {kind} | L{p0['level']}+, {_fmt(p0['max_bytes'])} B, {_fmt(p0['max_ms'])} ms | "
-                    f"{p0['choice'] or 'none'} | {_st(p0['stability'])} / {_st(p0['stability_stress'])} / {_st(p0['stability_uniform'])} | "
-                    f"{p1['choice'] or 'none'} | {_st(p1['stability'])} / {_st(p1['stability_stress'])} / {_st(p1['stability_uniform'])} |")
+                    f"{p0['choice'] or 'none'} | {_stv(p0)} | "
+                    f"{p1['choice'] or 'none'} | {_stv(p1)} |")
     g = res["grid_size"]
     wins = ", ".join(f"{n_} {c}" for n_, c in sorted(((c, n_) for n_, c in res["grid_wins"].items() if n_ != "none"), reverse=True))
     fe = res["fips_effect"]
@@ -574,7 +642,8 @@ def sections(res, noun="paper", first_table=4):
         "selection strategy. Key generation time is not a constraint of the model and is not used by the rule; the full figures are in the supplementary material.", "",
         "### Selection in four example profiles", "",
         f"Table {t2} applies the rule to four illustrative profiles, with and without the FIPS requirement. "
-        "Stability gives the share of the perturbed draws with the same choice for three assumptions: log-uniform with the spread of 1/2 to 2, log-uniform with the stress spread, and uniform with the spread of 1/2 to 2.", "",
+        "Stability gives the share of the perturbed draws with the same choice for three assumptions: log-uniform with the spread of 1/2 to 2, log-uniform with the stress spread, and uniform with the spread of 1/2 to 2"
+        + (", and, as a fourth value, source resampling over the performance tables (described below)." if res.get("empirical") else "."), "",
         f"Table {t2}: Selection in the example profiles, computed by the model", "", *prof, "",
         "### Other selection strategies", "",
         f"The priority of bytes over operation time is an assumption of the rule. To see whether it matters on these figures, the "
@@ -637,6 +706,16 @@ def sections(res, noun="paper", first_table=4):
                                 f"within the stress spread of 1/{_fmt(res['stress_factor'])} to {_fmt(res['stress_factor'])}" for k, r in rr)
                    + ". The tables come from different hardware, library versions and measurement methods, so these ratios describe the "
                    "disagreement between sources and not the variation of one system.", ""]
+        em = res.get("empirical")
+        if em:
+            wc = em["worst_case"]
+            ev += [f"Two further analyses use these differences instead of an assumed spread. In source resampling, each of {em['draws']} draws gives every algorithm the three times of one table chosen at random among the {em['tables']} tables that contain it, "
+                   f"independently of the other algorithms; sizes stay those of the main table. The choice of the main table is kept on average in {em['mean']:.2f} of the draws over the {em['cells']} grid cells that have a choice, "
+                   f"and {em['cells_below_090']} of these cells keep it in fewer than 0.90 of the draws; the lowest value is {em['min']:.2f}. This mixes figures from different machines, so it measures how much the choice depends on which source is believed. "
+                   f"In the worst-case rule, only the {wc['algorithms']} algorithms that occur in every table are used, with the largest bytes and the largest operation time of any table and the lowest level. "
+                   f"Compared with the main table alone, this rule gives the same choice in {wc['same']} of {wc['cells']} cells, another algorithm in {wc['changed']} and none in {wc['infeasible']}; with the FIPS requirement the numbers are {wc['same_fips']}, {wc['changed_fips']} and {wc['infeasible_fips']} of {wc['cells_fips']}."
+                   + (f" Where it chooses another algorithm, the worst-case choice has a median of {wc['extra_bytes_pct']['median']} % more bytes than the choice of the main table (largest {wc['extra_bytes_pct']['max']} %)." if wc["extra_bytes_pct"]["n"] else "")
+                   + " The cells that lose their choice are those whose budgets are met by the main table but not by the least favourable table.", ""]
     else:
         ev += ["### Scope of the evidence", "",
                "Every figure comes from one performance table of one source. The results therefore describe that table; they do not show "
