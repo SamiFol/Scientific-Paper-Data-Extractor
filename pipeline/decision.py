@@ -287,10 +287,11 @@ def from_sources(fise, papers_dir):
     res = run_experiment(algs, source={"cite_key": key, "page": page, "fips_in_sources": sorted(fips)})
     extra = load_extra(fise, papers_dir)
     res["cross_dataset"] = compare_datasets(algs, extra, fips)
-    if extra:
-        tabs = [ex["algs"] for ex in extra]
+    names = {a["name"] for a in algs}
+    tabs = [ex["algs"] for ex in extra if names <= {a["name"] for a in ex["algs"]}]       # only tables that cover every algorithm are pooled
+    if tabs:
         dr = empirical_draws(algs, tabs, 300, SEED + 3)
-        res["empirical"] = {"draws": 300, "tables": len(tabs) + 1, **grid_stability(algs, dr), "worst_case": worst_case(algs, tabs)}
+        res["empirical"] = {"draws": 300, "tables": len(tabs) + 1, "tables_left_out": len(extra) - len(tabs), **grid_stability(algs, dr), "worst_case": worst_case(algs, tabs)}
         for p in res["profiles"]:
             p["stability_empirical"] = _r3(stability(algs, dr, p["kind"], p["level"], p["max_bytes"], p["max_ms"], p["need_fips"], p["choice"]))
     return res, perf
@@ -706,10 +707,16 @@ def sections(res, noun="paper", first_table=4):
                                 f"within the stress spread of 1/{_fmt(res['stress_factor'])} to {_fmt(res['stress_factor'])}" for k, r in rr)
                    + ". The tables come from different hardware, library versions and measurement methods, so these ratios describe the "
                    "disagreement between sources and not the variation of one system.", ""]
+        part = [c for c in cd if c["common"] < len(res["algorithms"])]
+        for c in part:
+            r_ = c["op_time_ratios"]
+            ev += [f"{_lab(c)} has {c['algorithms']} rows, {c['common']} of them also in the main table. Its operation times are {_fmt(r_['min'])} to {_fmt(r_['max'])} times those of the main table" + (", which is outside both spreads of the sensitivity analysis" if r_["min"] > res["stress_factor"] or r_["max"] < 1 / res["stress_factor"] else "") + ". "
+                   f"In {c['feasible_only_primary']} of the {c['feasible_only_primary'] + c['cells_both_feasible']} cells that have a choice in the main table, no algorithm of this table is feasible; "
+                   "such a table describes a different class of device, and a choice made from the main table does not carry over to it.", ""]
         em = res.get("empirical")
         if em:
             wc = em["worst_case"]
-            ev += [f"Two further analyses use these differences instead of an assumed spread. In source resampling, each of {em['draws']} draws gives every algorithm the three times of one table chosen at random among the {em['tables']} tables that contain it, "
+            ev += [f"Two further analyses use these differences instead of an assumed spread. In source resampling, each of {em['draws']} draws gives every algorithm the three times of one table chosen at random among the {em['tables']} tables that cover all algorithms of the main table (the main table and {em['tables'] - 1} further ones; a table with only some of the algorithms is compared in the table above but not pooled), "
                    f"independently of the other algorithms; sizes stay those of the main table. The choice of the main table is kept on average in {em['mean']:.2f} of the draws over the {em['cells']} grid cells that have a choice, "
                    f"and {em['cells_below_090']} of these cells keep it in fewer than 0.90 of the draws; the lowest value is {em['min']:.2f}. This mixes figures from different machines, so it measures how much the choice depends on which source is believed. "
                    f"In the worst-case rule, only the {wc['algorithms']} algorithms that occur in every table are used, with the largest bytes and the largest operation time of any table and the lowest level. "

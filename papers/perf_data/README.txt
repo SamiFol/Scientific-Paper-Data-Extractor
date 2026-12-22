@@ -26,3 +26,11 @@ own_liboqs.csv + own_liboqs.json
   Measurements made for the paper with tools/bench_liboqs.c (liboqs 0.17.0, see tools/README_bench.md). cite_key "own:..." marks
   them as the authors' own: no source sheet is needed, but the .json next to the CSV must give library, version, commit, cpu, os,
   compiler, flags, date, min_seconds, min_runs, message_bytes. Replace both with a run on your own machine if you can.
+
+- chhetri_cortexm0.csv <- papers/chhetri2026_pqc_cortex_m0_rp2040.pdf (R. Chhetri, arXiv 2603.19340v6; ARM Cortex-M0+ on an RP2040 at 125 MHz,
+  PQClean reference C, arm-none-eabi-gcc 12.2.1 -O3). Table IV (ML-KEM, mean of 30 runs) and Table V (ML-DSA, signing mean of 100 runs: the "Sign"
+  row of campaign A, not the "Sign (campaign B)" row, so that all rows come from the same build). Only ML-KEM and ML-DSA are measured there.
+  The source does not tabulate sizes per variant (only the ranges 800-1,568 and 768-1,568 bytes for ML-KEM); the sizes are those of FIPS 203/204,
+  identical to what liboqs reports (own_liboqs.csv). ML-DSA-44 is level 2 as in FIPS 204.
+- NOT used: Berger, Lemoudden, Buchanan, "Post Quantum Migration of Tor" (arXiv 2503.10238), Table 8: Raspberry Pi 4b/5, but only ML-KEM-512/768,
+  Falcon-512 and ML-DSA-44, as operations per second, and its size tables are images.
