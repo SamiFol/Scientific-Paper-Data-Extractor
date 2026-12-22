@@ -191,6 +191,24 @@ def stability(algs, draws, kind, level, max_bytes, max_ms, need_fips, chosen):
     return same / len(draws)
 
 
+def budget_sensitivity(algs, factor=0.2):
+    """How close the grid cells are to a threshold: every budget of every cell that has a choice is changed on its own by +-factor (a budget
+    of the grid is at most about 2.5 times its neighbour, so a change of 20 % only matters near a threshold). Counted: cells in which the choice
+    changes or disappears when one budget becomes smaller (tighter), and cells in which it changes when one budget becomes larger (looser)."""
+    out = {"factor": factor, "cells": 0, "tighter_changes": 0, "looser_changes": 0, "any_changes": 0}
+    for kind, lv, b, t in product(("KEM", "SIG"), LEVELS, BYTES_GRID, MS_GRID):
+        c = pick(feasible(algs, kind, lv, b, t))
+        if not c:
+            continue
+        tight = any(pick(feasible(algs, kind, lv, bb, tt)) != c for bb, tt in ((b * (1 - factor), t), (b, t * (1 - factor))))
+        loose = any(pick(feasible(algs, kind, lv, bb, tt)) != c for bb, tt in ((b * (1 + factor), t), (b, t * (1 + factor))))
+        out["cells"] += 1
+        out["tighter_changes"] += tight
+        out["looser_changes"] += loose
+        out["any_changes"] += tight or loose
+    return out
+
+
 def thresholds(algs):
     """Per kind and level: the smallest bytes, the smallest op_ms and the smallest keygen any algorithm reaches."""
     out = {}
@@ -262,7 +280,7 @@ def run_experiment(algs, draws=DRAWS, spread=SPREAD, seed=SEED, source=None, str
                   "selections": {k: dict(sorted(v.items())) for k, v in wins_strat.items()}}
     return {"kind": "decision_analysis", "source": source or {}, "seed": seed, "draws": draws, "spread_factor": spread,
             "stress_factor": stress, "stability_se_max": round(0.5 / math.sqrt(draws), 3), "strategies": strategies,
-            "algorithms": algs, "thresholds": thresholds(algs),
+            "algorithms": algs, "thresholds": thresholds(algs), "budget_sensitivity": budget_sensitivity(algs),
             "pareto": {f"{k}-L{lv}": pareto(algs, k, lv) for k, lv in product(("KEM", "SIG"), LEVELS)},
             "grid_size": len(grid), "grid_empty": empty, "grid_wins": dict(sorted(wins.items())),
             "grid_wins_fips": dict(sorted(wins_fips.items())), "fips_effect": eff,
@@ -702,7 +720,9 @@ def sections(res, noun="paper", first_table=4):
         f"{g} cells in total. {res['grid_empty']} of them have no feasible algorithm. "
         f"Where an algorithm is selected, the counts per algorithm are: {wins}.", "",
         "Figure 1 shows the selected algorithm in every cell.", "", grid_figure(res), "",
-        f"The complete grid and the further tables are supplementary material (decision_grid.csv, extra_tables.csv). {_never(res['never_selected'])} Of the {fe['feasible_without_fips']} cells that have a feasible algorithm without the FIPS requirement, the requirement leaves the choice unchanged in {fe['choice_same']}, changes it in {fe['choice_changed']} "
+        f"The complete grid and the further tables are supplementary material (decision_grid.csv, extra_tables.csv). {_never(res['never_selected'])} "
+        f"A change of one budget by {int(res['budget_sensitivity']['factor'] * 100)} % changes the choice in {res['budget_sensitivity']['any_changes']} of {res['budget_sensitivity']['cells']} cells "
+        f"({res['budget_sensitivity']['tighter_changes']} when it is tightened, {res['budget_sensitivity']['looser_changes']} when it is loosened), so most cells are not close to a threshold. Of the {fe['feasible_without_fips']} cells that have a feasible algorithm without the FIPS requirement, the requirement leaves the choice unchanged in {fe['choice_same']}, changes it in {fe['choice_changed']} "
         f"and leaves none in {fe['became_infeasible']}. Among the reviewed sources, no FIPS covers {', '.join(nofips) or 'none of the algorithms'}; this describes the reviewed set only.", "",
         "### Selection in four example profiles", "",
         f"Table {t2} applies the rule to four illustrative profiles, with and without the FIPS requirement. "

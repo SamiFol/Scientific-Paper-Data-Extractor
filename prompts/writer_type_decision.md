@@ -133,6 +133,8 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
 - Never write that the selection "remains consistent" or "is stable" in N of M cells for the table swap. The count of cells where every table agrees is "cells_unanimous":
   call it unanimous, and report next to it the mean share, the minimum and the number of cells below 0.90 ("cells_below_090"), so that the variation is visible.
 - The table with only some of the algorithms (Cortex-M0+) is not part of the table swap or of the worst-case rule. Say so wherever you mention it, and never include it in an average.
-- The abstract or the discussion states that the measurements made for this paper come from a virtual machine and differ by up to "repeat_max_rel_diff_pct" percent between two runs on the same machine.
+- The abstract states, in one clause each, the lowest share of agreeing tables ("min" of "empirical") next to the mean, and that the measurements made for this paper come from a virtual machine
+  whose two runs differ by up to "repeat_max_rel_diff_pct" percent (take the largest value over the tables of RESULTS "cross_dataset" with "own": true). If the abstract would exceed 185 words, drop other detail, not these.
+- If RESULTS contain "budget_sensitivity", the discussion may say how many cells are near a threshold; do not call the model "robust" for it.
 - The measurements made for this paper have no reference: never write their key (for example [own:liboqs-0.17.0]) in square brackets. Write "the measurements made for this paper" or "our measurements with liboqs".
 - Keep the Introduction within its word budget (about 330 words): state the problem, the rule (a filter and a sort), the contributions and the roadmap, and leave the rest to the other sections.

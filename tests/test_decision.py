@@ -396,3 +396,10 @@ def test_keys_of_own_measurements_are_not_citations():
 def test_own_keys_are_removed_from_lists_of_citations():
     t = method.clean_model_text("This holds [A, 2020; B, 2021; own:liboqs-0.17.0; own:openssl-3.5.4]. Also [own:x; C, 2022].", "introduction")
     assert "own:" not in t and "[A, 2020; B, 2021]" in t and "[C, 2022]" in t
+
+
+def test_budget_sensitivity_counts_cells_near_a_threshold():
+    algs = _toy()
+    r = decision.budget_sensitivity(algs, 0.2)
+    assert r["cells"] > 0 and r["any_changes"] <= r["cells"] and r["any_changes"] >= max(r["tighter_changes"], r["looser_changes"])
+    assert decision.budget_sensitivity(algs, 0.0)["any_changes"] == 0                    # no change of a budget, no change of the choice
