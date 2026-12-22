@@ -4,7 +4,9 @@
  *
  * Build liboqs once (static, only these algorithms) and this program, see tools/README_bench.md.
  * Single thread, CLOCK_MONOTONIC, message of 1024 bytes for signatures, median of the individual runs.
- * Usage: bench_liboqs [min_seconds_per_operation] [cite_key]            */
+ * Usage: bench_liboqs [min_seconds_per_operation] [cite_key] [KEM|SIG]
+ * The optional third argument runs only the key-encapsulation or only the signature part (the CSV header is printed with KEM or when it is absent),
+ * so a full run can be split into two shorter commands.                    */
 #include <oqs/oqs.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,10 +47,14 @@ static const char *SIGS[][2] = { {"ML-DSA-44","ML-DSA-44"},{"ML-DSA-65","ML-DSA-
 int main(int argc, char **argv) {
 	double min_s = argc > 1 ? atof(argv[1]) : 0.5;
 	const char *key = argc > 2 ? argv[2] : "own:liboqs";
-	printf("cite_key,page,name,level,keygen_ms,op1_ms,op2_ms,pk_bytes,size_bytes\n");
-	fprintf(stderr, "name,op,n,median_ms,mean_ms,p5_ms,p95_ms\n");
+	const char *only = argc > 3 ? argv[3] : "";
+	int do_kem = !*only || !strcmp(only, "KEM"), do_sig = !*only || !strcmp(only, "SIG");
+	if (do_kem) {
+		printf("cite_key,page,name,level,keygen_ms,op1_ms,op2_ms,pk_bytes,size_bytes\n");
+		fprintf(stderr, "name,op,n,median_ms,mean_ms,p5_ms,p95_ms\n");
+	}
 	OQS_init();
-	for (size_t i = 0; i < sizeof KEMS / sizeof *KEMS; i++) {
+	for (size_t i = 0; do_kem && i < sizeof KEMS / sizeof *KEMS; i++) {
 		OQS_KEM *k = OQS_KEM_new(KEMS[i][0]);
 		if (!k) { fprintf(stderr, "# %s not available\n", KEMS[i][0]); continue; }
 		uint8_t *pk = malloc(k->length_public_key), *sk = malloc(k->length_secret_key), *ct = malloc(k->length_ciphertext),
@@ -63,7 +69,7 @@ int main(int argc, char **argv) {
 		        KEMS[i][1], g.n, g.med, g.mean, g.p5, g.p95, KEMS[i][1], e.n, e.med, e.mean, e.p5, e.p95, KEMS[i][1], d.n, d.med, d.mean, d.p5, d.p95);
 		OQS_KEM_free(k); free(pk); free(sk); free(ct); free(ss); free(ss2);
 	}
-	for (size_t i = 0; i < sizeof SIGS / sizeof *SIGS; i++) {
+	for (size_t i = 0; do_sig && i < sizeof SIGS / sizeof *SIGS; i++) {
 		OQS_SIG *s = OQS_SIG_new(SIGS[i][0]);
 		if (!s) { fprintf(stderr, "# %s not available\n", SIGS[i][0]); continue; }
 		uint8_t msg[1024];
