@@ -553,7 +553,7 @@ def sections(res, noun="paper", first_table=4):
             "and with the FIPS requirement both parts must be covered. The chain depth d is an assumption of this paper, not a measurement. "
             "The model ignores the encoding of certificates, extensions, framing, revocation data and the root certificate, so its byte counts are lower bounds of a real handshake.", "",
             f"Table {th} gives, for each minimum level and each chain depth from {DEPTHS[0]} to {DEPTHS[-1]}, the pair with the fewest bytes (then the smaller time), with and without the FIPS requirement. "
-            f"On these figures the FIPS requirement adds between {min(pr)} % and {max(pr)} % to the bytes of the smallest pair, " + ("because the smallest signature scheme, FALCON, is not covered by a FIPS among the reviewed sources. " if all("FALCON" in r["best"] for r in hs) else "")
+            f"On these figures, requiring coverage by a FIPS among the reviewed sources adds between {min(pr)} % and {max(pr)} % to the bytes of the smallest pair, " + ("because the smallest signature scheme, FALCON, is not covered by a FIPS among the reviewed sources. " if all("FALCON" in r["best"] for r in hs) else "")
             + f"Time-first chooses the same pair as bytes-first in {same_tf} of the {2 * len(hs)} configurations. "
             "The chain depth changes the number of bytes but does not change the pair on these figures.", "",
             f"Table {th}: Smallest handshake pair per level and chain depth, computed by the model", "", *hs_rows, ""]

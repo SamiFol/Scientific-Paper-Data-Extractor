@@ -207,7 +207,8 @@ MEM_OK = re.compile(r"(?i)\b(not|future|exclud|without|beyond|ignor|neither|nor|
 NOVELTY_RE = re.compile(r"(?i)\b(rather than (offering|providing|presenting) (a |an )?(novel|new)\b|not (a|an) (novel|new) (research )?(finding|result|contribution)|"
                         r"does not (offer|claim|provide) (a |any )?(novel|new)|lacks? (scientific )?novelty)")
 WORDS_FIX = [(re.compile(r"\bsignificantly (alters?|impacts?|affects?|changes?)\b"), lambda m: {"alter": "changes", "alters": "changes", "impact": "affects", "impacts": "affects",
-                                                                                            "affect": "affects", "affects": "affects", "change": "changes", "changes": "changes"}[m.group(1)])]
+                                                                                            "affect": "affects", "affects": "affects", "change": "changes", "changes": "changes"}[m.group(1)]),
+             (re.compile(r"\b(?:[Hh]ighly|[Cc]onsistently|[Ss]ignificantly) ([a-z])"), lambda m: m.group(0)[0].isupper() and m.group(1).upper() or m.group(1))]
 
 
 def clean_model_text(text, where=""):

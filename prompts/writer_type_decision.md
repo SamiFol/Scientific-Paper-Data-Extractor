@@ -54,6 +54,9 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
   and the discussion must say what they do not show (one virtual machine, a simplified handshake with an assumed chain depth, FIPS status only of the reviewed sources).
   Never describe the measurements as a benchmark of a device or as validation of the model.
 - The abstract has at most 185 words. Body paragraphs are short: the paper has a hard limit of six pages and the code-written sections are long.
+- Say plainly in the Introduction that the selection rule itself is a filter followed by a sort, and name what the paper adds to it: the formal
+  definition, the computed grid and its FIPS effect, the check that four strategies agree and why (dominance), the handshake extension,
+  and the comparison of the same rule across several performance tables. Do not claim that the rule is more than that.
 - Key generation time is NOT a constraint or a selection criterion of the model; mention it only as reported and compared.
 - Memory is not a constraint of the model: never write "memory budgets" or "memory constraints" as something the model uses.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it

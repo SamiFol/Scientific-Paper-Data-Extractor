@@ -312,6 +312,40 @@ def bib_keys(bib_path):
     return set(re.findall(r"@\w+\s*\{\s*([^,\s]+)\s*,", Path(bib_path).read_text(encoding="utf-8")))
 
 
+CITE_TEX_RE = re.compile(r"\\cite(?:\[[^\]]*\])?\{([^}]*)\}")
+
+
+def prune_bib(tex, bib_text):
+    """Return (tex, bib, dropped, renamed): only the entries that the paper cites, and keys whose last four digits disagree with the
+    entry year renamed to the year (key and \\cite together), so the .bib that is submitted carries no entries of other papers."""
+    cited = {k.strip() for g in CITE_TEX_RE.findall(tex) for k in g.split(",") if k.strip()}
+    entries = [e for e in re.split(r"(?m)^(?=@\w+\s*\{)", bib_text) if e.strip()]
+    keep, dropped, renamed, used = [], 0, {}, set()
+    for e in entries:
+        m = re.match(r"@\w+\s*\{\s*([^,\s]+)\s*,", e)
+        if not m:
+            continue
+        if m.group(1) not in cited:
+            dropped += 1
+            continue
+        used.add(m.group(1))
+        keep.append((m.group(1), e))
+    out = []
+    for key, e in keep:
+        y = re.search(r"(?m)^\s*year\s*=\s*\{?(\d{4})\}?", e)
+        k = re.match(r"^(.*?)(\d{4})$", key)
+        if y and k and k.group(2) != y.group(1) and k.group(1) + y.group(1) not in used:
+            new = k.group(1) + y.group(1)
+            used.add(new)
+            renamed[key] = new
+            e = e.replace("{" + key + ",", "{" + new + ",", 1)
+            e = re.sub(r"(citelabel\s*=\s*\{[^}]*?)" + k.group(2) + r"(\])", lambda mm: mm.group(1) + y.group(1) + mm.group(2), e)
+        out.append(e.rstrip() + "\n")
+    for old, new in renamed.items():
+        tex = CITE_TEX_RE.sub(lambda mm: mm.group(0).replace(mm.group(1), ",".join(new if x.strip() == old else x for x in mm.group(1).split(","))), tex)
+    return tex, "\n".join(out), dropped, renamed
+
+
 def find_problems(title, secs, cmap):
     """Leftover [TODO] placeholders and citations that match no reference."""
     problems = []
@@ -398,7 +432,10 @@ def convert_file(md_path=None, tex_path=None, author=None, twocolumn=False, no_f
     for f in (tpl["files"] if tpl else []):          # template files must sit next to the .tex
         shutil.copyfile(f, tex_path.parent / f.name)
     if bib_file and Path(bib_file).exists() and "\\bibliography{" in tex:
-        shutil.copyfile(bib_file, tex_path.parent / Path(bib_file).name)
+        tex, bib, dropped, renamed = prune_bib(tex, Path(bib_file).read_text(encoding="utf-8"))
+        tex_path.write_text(tex, encoding="utf-8")
+        (tex_path.parent / Path(bib_file).name).write_text(bib, encoding="utf-8")
+        print(f"[latex] {Path(bib_file).name}: {dropped} entries that the paper does not cite left out" + (f", keys renamed to the year: {renamed}" if renamed else ""))
     print(f"[latex] {md_path} -> {tex_path}" + (f" (template: {tpl['documentclass']})" if tpl else ""))
     return tex_path
 

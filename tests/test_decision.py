@@ -318,3 +318,15 @@ def test_own_measurements_need_metadata_and_report_size_differences(tmp_path):
     got = {(x["name"], x["field"], x["main"], x["other"]) for x in c["size_diffs"]}
     assert got == {("ML-KEM-512", "ciphertext", 768, 770), ("FALCON-512", "signature", 666, 752), ("ML-DSA-44", "level", 1, 2)}
     assert c["own"] and c["handshake"]["total"] == 6
+
+
+def test_prune_bib_keeps_cited_and_fixes_year_keys():
+    from pipeline import export_latex
+    bib = ("@misc{vaswani2017,\n  title={A},\n  year={2017}\n}\n\n"
+           "@misc{meyer2024,\n  title={B},\n  year = {2025},\n  citelabel = {[Meyer, 2024]}\n}\n\n"
+           "@misc{ok2020,\n  title={C},\n  year={2020}\n}\n")
+    tex = r"A \cite{meyer2024} and \cite[p. 3]{ok2020,meyer2024}."
+    t2, b2, dropped, renamed = export_latex.prune_bib(tex, bib)
+    assert dropped == 1 and renamed == {"meyer2024": "meyer2025"}
+    assert "vaswani" not in b2 and "meyer2025," in b2 and "[Meyer, 2025]" in b2
+    assert r"\cite{meyer2025}" in t2 and r"\cite[p. 3]{ok2020,meyer2025}" in t2
