@@ -416,3 +416,20 @@ def test_hybrid_x25519_adds_bytes_and_time_and_counts_cells():
     assert h["rows"][0]["bytes_hybrid"] == 1568 + 64 and h["rows"][0]["ms_ratio"] == round((0.05 + 0.14) / 0.05, 2)
     assert 0 <= h["cells_lost_bytes"] <= h["cells_with_ml_kem"]
     assert decision.hybrid_x25519(algs, [dict(extra[0], meta={})]) is None            # no X25519 measurement, no hybrid analysis
+
+
+def test_ram_selection_respects_budget_and_ignores_algorithms_without_ram_data(tmp_path):
+    algs = _toy()
+    mem = {"cite_key": "[X]", "page": "1", "rows": {"ML-KEM-512": {"total_ram_kib": 12.6}, "ML-DSA-44": {"total_ram_kib": 56.8}}}
+    r = decision.ram_selection(algs, mem, budgets=(10, 20, 64))
+    pick_ = lambda ram, kind, lv: next(x["choice"] for x in r["rows"] if x["ram_kib"] == ram and x["kind"] == kind and x["level"] == lv)
+    assert pick_(10, "KEM", 1) is None and pick_(20, "KEM", 1) == "ML-KEM-512"
+    assert pick_(20, "SIG", 1) is None and pick_(64, "SIG", 1) == "ML-DSA-44"          # FALCON-512 has no RAM figure, so it is never chosen
+    assert r["without_ram_data"] == ["FALCON-512"] and r["algorithms_with_ram"] == 2
+    d = tmp_path / "ram_data"
+    d.mkdir()
+    (d / "a.csv").write_text("cite_key,page,name,peak_operation,peak_stack_kib,total_ram_kib,code_kib\n[X],1,ML-KEM-512,decaps,9.4,12.6,5.1\n", encoding="utf-8")
+    m = decision.load_memory([{"cite_key": "[X]"}], str(tmp_path))
+    assert m["rows"]["ML-KEM-512"]["total_ram_kib"] == 12.6
+    with __import__("pytest").raises(ValueError):
+        decision.load_memory([{"cite_key": "[Y]"}], str(tmp_path))                      # the source must be in the sheets

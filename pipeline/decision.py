@@ -239,6 +239,54 @@ def hybrid_x25519(algs, extra):
             "add_ms": round(add_ms, 4), "rows": rows, "cells_with_ml_kem": cells, "cells_lost_bytes": lost, "source_table": ref["cite_key"]}
 
 
+RAM_BUDGETS = (16, 32, 64, 128)           # KiB
+
+
+def load_memory(fise, folder):
+    """RAM figures from papers/ram_data/*.csv (header: cite_key,page,name,peak_operation,peak_stack_kib,total_ram_kib,code_kib). One cite key per file,
+    a key of the sheets or file:<part of the PDF name>. Returns {'cite_key','page','rows':{name: row}} for the first file, or None."""
+    from pathlib import Path
+    cols = ("cite_key", "page", "name", "peak_operation", "peak_stack_kib", "total_ram_kib", "code_kib")
+    known = {f["cite_key"] for f in fise}
+    for path in sorted(Path(folder).glob("ram_data/*.csv")) if folder else []:
+        with open(path, encoding="utf-8", newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        if not rows or set(cols) - set(rows[0]):
+            raise ValueError(f"{path.name}: header must be {','.join(cols)}")
+        keys = {r["cite_key"].strip() for r in rows}
+        if len(keys) == 1 and next(iter(keys)).lower().startswith("file:"):
+            part = next(iter(keys))[5:].strip().lower()
+            hit = [f["cite_key"] for f in fise if part and part in str(f.get("source_file") or "").lower()]
+            if len(hit) != 1:
+                raise ValueError(f"{path.name}: 'file:{part}' matches {len(hit)} sources (the PDF must be in papers/ and extracted)")
+            keys = {hit[0]}
+        if len(keys) != 1 or not keys <= known:
+            raise ValueError(f"{path.name}: one cite_key per file, and it must be a source in the sheets (got {sorted(keys)})")
+        try:
+            out = {r["name"].strip(): {"peak_stack_kib": _num(r["peak_stack_kib"]), "total_ram_kib": _num(r["total_ram_kib"]), "code_kib": _num(r["code_kib"]),
+                                       "peak_operation": r["peak_operation"].strip()} for r in rows}
+        except ValueError as e:
+            raise ValueError(f"{path.name}: a number could not be read ({e})")
+        return {"cite_key": keys.pop(), "page": rows[0]["page"].strip(), "file": path.name, "rows": out}
+    return None
+
+
+def ram_selection(algs, mem, budgets=RAM_BUDGETS):
+    """Bytes-first choice per kind and minimum level when the total RAM must not exceed a budget (KiB), without budgets on bytes and time.
+    Only algorithms with a RAM figure can be chosen (the others are unknown, not zero). Also gives the choice without a RAM budget."""
+    have = [a for a in algs if a["name"] in mem["rows"]]
+    rows = []
+    for r in budgets:
+        for kind in ("KEM", "SIG"):
+            for lv in LEVELS:
+                c = [a for a in have if a["kind"] == kind and a["level"] >= lv and mem["rows"][a["name"]]["total_ram_kib"] <= r]
+                rows.append({"ram_kib": r, "kind": kind, "level": lv, "choice": pick(c)})
+    free = {f"{k}-L{lv}": pick([a for a in algs if a["kind"] == k and a["level"] >= lv]) for k in ("KEM", "SIG") for lv in LEVELS}
+    return {"cite_key": mem["cite_key"], "page": mem["page"], "budgets": list(budgets), "algorithms_with_ram": len(have), "algorithms": len(algs),
+            "without_ram_data": sorted(a["name"] for a in algs if a["name"] not in mem["rows"]), "rows": rows, "unbounded_choice": free,
+            "total_ram_kib": {n: v["total_ram_kib"] for n, v in sorted(mem["rows"].items())}}
+
+
 def thresholds(algs):
     """Per kind and level: the smallest bytes, the smallest op_ms and the smallest keygen any algorithm reaches."""
     out = {}
@@ -336,6 +384,9 @@ def from_sources(fise, papers_dir):
     hy = hybrid_x25519(algs, extra)
     if hy:
         res["hybrid"] = hy
+    mem = load_memory(fise, papers_dir)
+    if mem:
+        res["memory"] = ram_selection(algs, mem)
     names = {a["name"] for a in algs}
     tabs = [ex["algs"] for ex in extra if names <= {a["name"] for a in ex["algs"]}]       # only tables that cover every algorithm are pooled
     if tabs:
@@ -855,4 +906,21 @@ def sections(res, noun="paper", first_table=4):
         ev += ["### Scope of the evidence", "",
                "Every figure comes from one performance table of one source. The results therefore describe that table; they do not show "
                "that the same choices would follow from other measurements, other hardware or other implementations.", ""]
+    mm = res.get("memory")
+    if mm:
+        tm = t5 if cd else t4
+        lab = lambda lv, k: f"{k} L{lv}+"
+        head = "| RAM budget (KiB) | " + " | ".join(lab(lv, k) for k in ("KEM", "SIG") for lv in LEVELS) + " |"
+        mrows = [head, "|---" * (1 + 2 * len(LEVELS)) + "|"]
+        for r in mm["budgets"]:
+            cells = [next(x["choice"] for x in mm["rows"] if x["ram_kib"] == r and x["kind"] == k and x["level"] == lv) or "none" for k in ("KEM", "SIG") for lv in LEVELS]
+            mrows.append(f"| {r} | " + " | ".join(cells) + " |")
+        tr = mm["total_ram_kib"]
+        ev += ["### RAM budget", "",
+               f"The main table has no memory column. A source that reports the total RAM of {mm['algorithms_with_ram']} of the {mm['algorithms']} algorithms ({mm['cite_key'].strip('[]')}, p. {mm['page']}) allows a further constraint: "
+               f"the total RAM, that is the peak stack plus the buffers of keys and ciphertext or signature, must not exceed a budget. It was measured for reference C on a Cortex-M0+ (RP2040) "
+               f"and is an upper bound for optimised code. It ranges from {min(tr.values())} KiB (ML-KEM-512) to {max(tr.values())} KiB (ML-DSA-87). "
+               f"Table {tm} gives the choice of the model (fewest bytes, then time) under a RAM budget alone, without budgets on bytes and time. "
+               f"An algorithm without a RAM figure ({', '.join(mm['without_ram_data'])}) cannot be chosen, because its memory is unknown, not zero.", "",
+               f"Table {tm}: Choice under a RAM budget, computed by the model from the RAM figures of {mm['cite_key'].strip('[]')}", "", *mrows, ""]
     return "\n".join(model + formal), "\n".join(ev)
