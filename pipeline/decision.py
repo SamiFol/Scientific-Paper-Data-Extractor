@@ -457,7 +457,7 @@ def compare_datasets(primary, extra, fips_primary):
             exm = {a["name"]: a for a in ex["algs"]}
             rho[kind] = {"n": len(names), "op_time": spearman([prim[n]["op_ms"] for n in names], [exm[n]["op_ms"] for n in names]),
                          "bytes": spearman([prim[n]["bytes"] for n in names], [exm[n]["bytes"] for n in names])}
-        res.append({"cite_key": ex["cite_key"], "page": ex["page"], "algorithms": len(ex["algs"]), "common": len(common), "rank_corr": rho, "own": ex.get("own", False), "meta": ex.get("meta", {}), "size_diffs": diffs,
+        res.append({"cite_key": ex["cite_key"], "page": ex["page"], "algorithms": len(ex["algs"]), "common": len(common), "rank_corr": rho, "own": ex.get("own", False), "meta": ex.get("meta", {}), "partial": len(common) < len(primary), "size_diffs": diffs,
                     "handshake": handshake_agreement(primary, ex["algs"]),
                     "op_time_ratios": {"n": len(ratios), "min": ratios[0] if ratios else None, "max": ratios[-1] if ratios else None,
                                        "median": ratios[len(ratios) // 2] if ratios else None,
@@ -546,7 +546,8 @@ def grid_figure(res, number=1):
 # ----------------------------------------------------------------------------- Markdown built from results.json
 def _lab(c):
     """Label of a further table: its citation, or 'This work' for the measurements made for the paper."""
-    return f"This work (liboqs {c['meta'].get('version', '')})" if c.get("own") else c["cite_key"]
+    n = f"This work (liboqs {c['meta'].get('version', '')})" if c.get("own") else c["cite_key"]
+    return n + " (not pooled)" if c.get("partial") else n
 
 
 def _stv(p):
@@ -668,7 +669,7 @@ def sections(res, noun="paper", first_table=4):
         f"{g} cells in total. {res['grid_empty']} of them have no feasible algorithm. "
         f"Where an algorithm is selected, the counts per algorithm are: {wins}.", "",
         "Figure 1 shows the selected algorithm in every cell.", "", grid_figure(res), "",
-        f"The complete grid is supplementary material (decision_grid.csv). {_never(res['never_selected'])} Of the {fe['feasible_without_fips']} cells that have a feasible algorithm without the FIPS requirement, the requirement leaves the choice unchanged in {fe['choice_same']}, changes it in {fe['choice_changed']} "
+        f"The complete grid and the further tables are supplementary material (decision_grid.csv, extra_tables.csv). {_never(res['never_selected'])} Of the {fe['feasible_without_fips']} cells that have a feasible algorithm without the FIPS requirement, the requirement leaves the choice unchanged in {fe['choice_same']}, changes it in {fe['choice_changed']} "
         f"and leaves none in {fe['became_infeasible']}. Among the reviewed sources, no FIPS covers {', '.join(nofips) or 'none of the algorithms'}; this describes the reviewed set, not the status of these algorithms elsewhere.", "",
         "### Selection in four example profiles", "",
         f"Table {t2} applies the rule to four illustrative profiles, with and without the FIPS requirement. "
@@ -688,7 +689,7 @@ def sections(res, noun="paper", first_table=4):
         own_par += ["Measurements for this paper: " + f"{m['library']} {m['version']} (commit {str(m['commit'])[:12]}) was built with {m['compiler']} ({m['flags']}) and run in one thread on {m['cpu']} ({m['os']}). "
                     f"Each operation ran for at least {_fmt(m['min_seconds'])} s and at least {m['min_runs']} runs after a warm-up; the table gives the median; signatures cover a message of {m['message_bytes']:,} bytes; sizes are those the library reports. "
                     + (f"A second run on the same machine differs from the first by at most {m['repeat_max_rel_diff_pct']} % for the median of every operation. " if m.get("repeat_max_rel_diff_pct") is not None else "")
-                    + "The machine is a shared virtual machine, so these times are a second set of figures and not a reference. The program is supplementary material.", ""]
+                    + "The machine is a shared virtual machine, so these times are a second set of figures and not a reference.", ""]
         dif = c["size_diffs"]
         sz = [d for d in dif if d["field"] != "level"]
         lv = [d for d in dif if d["field"] == "level"]
@@ -704,7 +705,7 @@ def sections(res, noun="paper", first_table=4):
                "The transcribed rows were copied into CSV files with times in microseconds divided by 1,000; Rows counts all rows of a table and In main those whose name also occurs in the main table "
                f"of {src['cite_key']} (exact match; SPHINCS+ variants with SHAKE are named SLH-DSA-*). The same levels, budgets, FIPS flags (by family) and rule were applied to every table, each with its own set A; "
                "a cell in which only one table has a feasible algorithm is counted separately. The sources differ in hardware, library, version, compiler settings and message size, "
-               "so the comparison shows how the rule reacts to different published figures, not how one machine behaves. All values are supplementary material (extra_tables.csv).", "",
+               "so the comparison shows how the rule reacts to different published figures, not how one machine behaves.", "",
                *own_par,
                "Agreement of the selected algorithm does not show that the full ordering of the algorithms, the absolute times or the behaviour on other hardware are preserved; "
                f"Table {t5} below addresses the first two.", "",
@@ -732,7 +733,7 @@ def sections(res, noun="paper", first_table=4):
             r_ = c["op_time_ratios"]
             ev += [f"{_lab(c)} has {c['algorithms']} rows, {c['common']} of them in the main table; its operation times are {_fmt(r_['min'])} to {_fmt(r_['max'])} times those of the main table"
                    + (", outside both spreads of the sensitivity analysis" if r_["min"] > res["stress_factor"] or r_["max"] < 1 / res["stress_factor"] else "") + ". "
-                   f"In {c['feasible_only_primary']} of the {c['feasible_only_primary'] + c['cells_both_feasible']} cells with a choice in the main table no algorithm of this table is feasible: it describes a different class of device, and a choice does not carry over to it.", ""]
+                   f"In {c['feasible_only_primary']} of the {c['feasible_only_primary'] + c['cells_both_feasible']} cells with a choice in the main table no algorithm of this table is feasible: it describes a different class of device, and a choice does not carry over to it. It is not pooled.", ""]
         em = res.get("empirical")
         if em:
             wc = em["worst_case"]

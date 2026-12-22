@@ -56,7 +56,8 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
 - The abstract has at most 185 words. Body paragraphs are short: the paper has a hard limit of six pages and the code-written sections are long.
 - Say plainly in the Introduction that the selection rule itself is a filter followed by a sort, and name what the paper adds to it: the formal
   definition, the computed grid and its FIPS effect, the check that four strategies agree and why (dominance), the handshake extension,
-  and the comparison of the same rule across several performance tables. Do not claim that the rule is more than that.
+  and the comparison of the same rule across several performance tables. Do not claim that the rule is more than that. State its practical value in one sentence:
+  a practitioner gets, for a level, a byte budget, a time budget and an optional FIPS requirement, the chosen algorithm, and the grid shows where the choice stops being feasible or changes.
 - If RESULTS contain "empirical" (a table swap over the further tables and a worst-case rule), report in the abstract and in the discussion: the mean share of
   tables that give the same choice, how many cells are not unanimous ("cells_below_090" is the count of cells below 0.90, "cells_unanimous" those with every table agreeing),
   and what the worst-case rule changes (cells without a choice). Say that these are findings about the dependence on the source of the figures and that there are only
@@ -129,3 +130,7 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
   they show, what they do not (hardware not stated, different operations), and where sources disagree.
 - The Review Method section is written by the code from the source list; do not describe a search, screening, PRISMA
   flow or record counts as this paper's own procedure. Counts from a source's own review are that source's findings.
+- Never write that the selection "remains consistent" or "is stable" in N of M cells for the table swap. The count of cells where every table agrees is "cells_unanimous":
+  call it unanimous, and report next to it the mean share, the minimum and the number of cells below 0.90 ("cells_below_090"), so that the variation is visible.
+- The table with only some of the algorithms (Cortex-M0+) is not part of the table swap or of the worst-case rule. Say so wherever you mention it, and never include it in an average.
+- The abstract or the discussion states that the measurements made for this paper come from a virtual machine and differ by up to "repeat_max_rel_diff_pct" percent between two runs on the same machine.

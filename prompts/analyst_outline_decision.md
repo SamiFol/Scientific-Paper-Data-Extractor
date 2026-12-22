@@ -18,8 +18,8 @@ Use level 2 ("##") only, no level-3 entries. In this order, with these exact tit
     table shows, what it does not (hardware not stated, different operations), where sources disagree;
   Decision Model (target_words 0, written by the code);
   Evaluation (target_words 0, written by the code);
-  Discussion and Limitations (about 380 words): what the computed findings mean for a practitioner, threats to
-    validity (one source table, perturbation instead of measurement, illustrative budgets, no real deployment), and what
+  Discussion and Limitations (about 300 words, no more: the evaluation tables need the space): what the computed findings mean for a practitioner, threats to
+    validity (one main source table, perturbation instead of measurement, illustrative budgets, no real deployment, and the run-to-run difference of the measurements made for this paper, taken from RESULTS "repeat_max_rel_diff_pct", on a virtual machine), and what
     would be needed to extend this work;
   Conclusion (about 150 words).
 The sum of target_words over the sections you plan must be about 50 percent of the requested length, because the code
