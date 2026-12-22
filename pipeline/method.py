@@ -57,7 +57,9 @@ def review_method(fise, plan="", noun="thesis", table=True, cited=None):
         "relevant to it were retrieved from the PDF text by semantic search and given to the writing step together "
         "with the sheets. Every number in a sentence that cites a source, and every number in a table row, was then "
         "checked automatically against the cited source (sheet or PDF passage), and every claim was reviewed against "
-        "the sheets. Page numbers in citations refer to the page index of the PDF file, which can differ from the "
+        "the sheets. The sheets were written by a language model from the extracted PDF text; the check of the numbers is a deterministic "
+        "match against the extracted text, not against the printed page, and the review of the claims is again done by a language model. "
+        "These checks reduce errors but do not guarantee that an extraction or a transcription is correct. Page numbers in citations refer to the page index of the PDF file, which can differ from the "
         "printed page number.", "",
         "The method has limits. The set of sources is small and was not obtained by a systematic search, so "
         "omissions are likely; the extraction and the retrieval are automatic and can miss or misread a passage; "

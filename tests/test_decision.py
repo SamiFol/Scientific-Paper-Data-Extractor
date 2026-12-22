@@ -256,3 +256,15 @@ def test_lint_memory_only_in_abstract_and_introduction_and_wording_is_a_warning(
     bad = md.replace("Short text.", "It handles memory budgets.")
     assert lint.lint(bad, fise, "decision")[lint.PROMISES]
     assert not any("standardized algorithms such" in x for x in lint.lint(md, fise, "decision")[lint.TERMS])
+
+
+def test_spearman_and_extra_csv(tmp_path):
+    assert decision.spearman([1, 2, 3, 4], [10, 20, 30, 40]) == 1.0
+    assert decision.spearman([1, 2, 3, 4], [4, 3, 2, 1]) == -1.0
+    assert decision.spearman([1, 1, 1], [1, 2, 3]) is None and decision.spearman([1, 2], [1, 2]) is None
+    assert decision.extra_csv(tmp_path) == ""
+    d = tmp_path / "perf_data"
+    d.mkdir()
+    (d / "a.csv").write_text("cite_key,page,name\nk,1,X\n", encoding="utf-8")
+    (d / "b.csv").write_text("cite_key,page,name\nk,2,Y\n", encoding="utf-8")
+    assert decision.extra_csv(tmp_path).splitlines() == ["file,cite_key,page,name", "a.csv,k,1,X", "b.csv,k,2,Y"]

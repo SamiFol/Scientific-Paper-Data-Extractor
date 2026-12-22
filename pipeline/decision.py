@@ -20,6 +20,7 @@ import json
 import math
 import random
 from itertools import product
+from pathlib import Path
 
 KEM_PREFIX = ("ML-KEM", "HQC")
 FIPS_OF = {"ML-KEM": "203", "ML-DSA": "204", "SLH-DSA": "205"}      # FIPS number per family (family names are in the standards' titles)
@@ -267,6 +268,31 @@ def load_extra(fise, folder):
     return out
 
 
+def _ranks(xs):
+    order = sorted(range(len(xs)), key=lambda i: xs[i])
+    r = [0.0] * len(xs)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and xs[order[j + 1]] == xs[order[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            r[order[k]] = (i + j) / 2 + 1
+        i = j + 1
+    return r
+
+
+def spearman(xs, ys):
+    """Spearman rank correlation (average ranks for ties); None when it is undefined."""
+    if len(xs) < 3:
+        return None
+    rx, ry = _ranks(xs), _ranks(ys)
+    mx, my = sum(rx) / len(rx), sum(ry) / len(ry)
+    sx = math.sqrt(sum((a - mx) ** 2 for a in rx))
+    sy = math.sqrt(sum((b - my) ** 2 for b in ry))
+    return None if not sx or not sy else round(sum((a - mx) * (b - my) for a, b in zip(rx, ry)) / (sx * sy), 3)
+
+
 def compare_datasets(primary, extra, fips_primary):
     """Per further table: the share of grid cells in which it selects the same algorithm as the primary table.
     FIPS flags of the primary are applied by name, because they come from the standards and not from a measurement."""
@@ -290,7 +316,14 @@ def compare_datasets(primary, extra, fips_primary):
                 same_f += fp == fe
         prim = {a["name"]: a for a in primary}
         ratios = sorted(round(a["op_ms"] / prim[a["name"]]["op_ms"], 4) for a in ex["algs"] if a["name"] in prim and prim[a["name"]]["op_ms"])
-        res.append({"cite_key": ex["cite_key"], "page": ex["page"], "algorithms": len(ex["algs"]),
+        common = sorted(a["name"] for a in ex["algs"] if a["name"] in prim)
+        rho = {}
+        for kind in ("KEM", "SIG"):
+            names = [n for n in common if prim[n]["kind"] == kind]
+            exm = {a["name"]: a for a in ex["algs"]}
+            rho[kind] = {"n": len(names), "op_time": spearman([prim[n]["op_ms"] for n in names], [exm[n]["op_ms"] for n in names]),
+                         "bytes": spearman([prim[n]["bytes"] for n in names], [exm[n]["bytes"] for n in names])}
+        res.append({"cite_key": ex["cite_key"], "page": ex["page"], "algorithms": len(ex["algs"]), "common": len(common), "rank_corr": rho,
                     "op_time_ratios": {"n": len(ratios), "min": ratios[0] if ratios else None, "max": ratios[-1] if ratios else None,
                                        "median": ratios[len(ratios) // 2] if ratios else None,
                                        "within_spread": sum(1 / SPREAD <= r <= SPREAD for r in ratios),
@@ -299,6 +332,18 @@ def compare_datasets(primary, extra, fips_primary):
                     "cells_both_feasible": both, "same_choice": same, "feasible_only_primary": only_p, "feasible_only_extra": only_e,
                     "cells_both_feasible_fips": both_f, "same_choice_fips": same_f})
     return res
+
+
+def extra_csv(papers_dir):
+    """All further performance tables (papers/perf_data/*.csv) as one CSV with the file name as first column; '' when there are none."""
+    rows, header = [], None
+    for f in sorted((Path(papers_dir) / "perf_data").glob("*.csv")):
+        lines = [ln for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+        if not lines:
+            continue
+        header = header or lines[0]
+        rows += [f"{f.name},{ln}" for ln in lines[1:]]
+    return "" if not rows else "file," + header + "\n" + "\n".join(rows) + "\n"
 
 
 def grid_csv(grid):
@@ -359,8 +404,9 @@ def sections(res, noun="paper", first_table=4):
         "budgets of the four example profiles are illustrative values chosen by the author, not measured deployments.", ""]
     cov = sorted({a["name"] for a in res["algorithms"] if a.get("fips")})
     nof = sorted({a["name"] for a in res["algorithms"] if not a.get("fips")})
-    fipsdef = ("The flag is true for " + (", ".join(cov) if cov else "no algorithm") + ", which are covered by a FIPS among the reviewed sources, and false for "
-               + (", ".join(nof) if nof else "no algorithm") + ".")
+    fipsdef = ("The flag is true for " + (", ".join(cov) if cov else "no algorithm") + ", which are covered by FIPS 203, 204 or 205 among the reviewed sources, and false for "
+               + (", ".join(nof) if nof else "no algorithm") + ". The flag records only this coverage by the standards. It does not say that an implementation "
+               "has been validated or that a deployment is authorized, and it is not an assessment of regulatory approval.")
     formal = [
         "### Formal definition", "",
         "Let A be the set of algorithms of one kind (key encapsulation or signature). Each algorithm a has a NIST level "
@@ -411,6 +457,8 @@ def sections(res, noun="paper", first_table=4):
                 f"algorithm on both bytes and operation time, and in {sg['choice_strict']} and {sg['choice_strict_fips']} of them respectively "
                 "it is also strictly better than each competitor on at least one of the two, so no exact tie occurs; where that holds, every strategy that prefers a smaller value on these "
                 "criteria must choose it, so the agreement follows from dominance in this table and is not evidence that the strategies are equivalent. "
+                "This is a property of the figures and of the grid, not of post-quantum selection in general. Because no cell exists in which the choice changes, the data "
+                "contain no profile in which the priority between size and time would change the selected algorithm, and no such example is given. "
                 "This describes the one table used here and does not show that the priority never matters."
                 if not any(d1.values()) and not any(d2.values()) else
                 "The priority between bytes and operation time therefore matters in the cells where the strategies differ."))
@@ -444,20 +492,40 @@ def sections(res, noun="paper", first_table=4):
         "### Algorithms not beaten on any criterion", "",
         f"Table {t3} is a separate three-criterion comparison, not part of the selection rule. For each kind and each minimum level (L1 and above, "
         "L3 and above, L5 and above) it lists the algorithms of that kind with at least that level that no other such algorithm beats on bytes, operation time "
-        "and key generation time at once. An algorithm that is beaten on all three cannot be the unique optimum of a weighted sum with non-negative weights on these criteria.", "",
+        "and key generation time at once. Here an algorithm a is beaten by another algorithm b when b is no worse than a on all three criteria and not identical to a on all three, that is, b is strictly better on at least one. "
+        "An algorithm that is beaten on all three criteria cannot be the unique optimum of a weighted sum with non-negative weights on these criteria. "
+        "The statement concerns these three criteria and the algorithms of the table, not every requirement of a deployment.", "",
         f"Table {t3}: Algorithms not beaten on bytes, operation time and key generation, computed by the model", "", *par, "",
     ]
     cd = res.get("cross_dataset") or []
     if cd:
         ev += ["### Robustness across performance tables", "",
                f"Table {t4} repeats the grid with {len(cd)} further performance table(s), transcribed from other sources, and counts the cells in which "
-               "the rule selects the same algorithm as with the main table. Only cells in which both tables have a feasible algorithm are compared.", "",
+               "the rule selects the same algorithm as with the main table. The transcription and the comparison follow these steps. "
+               "Each row of a further table was copied into a CSV file with the source, the page, the algorithm name, the level, the key generation, operation and size values; "
+               "times reported in microseconds were divided by 1,000 to give milliseconds, and sizes are in bytes. The table of [1] has 14 parameter sets; a further table may have "
+               "other rows, so the column Rows counts all rows transcribed and the column In main counts those whose name also occurs in the main table. "
+               "Names were matched exactly (SPHINCS+ variants that use SHAKE are named SLH-DSA-* in the files, as in the main table). The same levels, the same byte and time budgets and the same FIPS flags "
+               "by algorithm family were applied to every table, and the rule is the same. A further table is not mapped onto the 14 parameter sets: its own rows form the set A of that table. "
+               "A row that is absent from one table is simply absent from the feasible set of that table, so a cell in which only one table has a feasible algorithm is counted separately and not compared. "
+               "The measurements were not made under comparable conditions: the sources differ in hardware, library, version, compiler settings and message size, so the comparison shows how the rule reacts to different published figures, not how one machine behaves. "
+               "The transcribed values are supplementary material (extra_tables.csv).", "",
+               "Agreement of the selected algorithm is one property; the others are different. Agreement of the ordering of all feasible algorithms, similarity of absolute operation times and generalization across hardware are not established by it. "
+               "For the first of these, the Spearman rank correlation between the main table and a further table over the algorithms that occur in both is given for operation time and for size in the text below. "
+               "The counts show agreement in the final selection under these constraints and these tables; they do not show that the complete rankings or the absolute times are preserved across platforms.", "",
                f"Table {t4}: Agreement of the further tables with the main table, computed by the model", "",
-               "| Source | Algorithms | Cells compared | Same choice | Same choice with FIPS | Feasible only in one table |", "|---|---|---|---|---|---|"]
+               "| Source | Rows | In main | Cells compared | Same choice | Same choice with FIPS | Feasible only in one table |", "|---|---|---|---|---|---|---|"]
         for c in cd:
-            ev.append(f"| {c['cite_key']} (p. {c['page']}) | {c['algorithms']} | {c['cells_both_feasible']} | {c['same_choice']} | "
+            ev.append(f"| {c['cite_key']} (p. {c['page']}) | {c['algorithms']} | {c['common']} | {c['cells_both_feasible']} | {c['same_choice']} | "
                       f"{c['same_choice_fips']} of {c['cells_both_feasible_fips']} | {c['feasible_only_primary'] + c['feasible_only_extra']} |")
         ev.append("")
+        rk = []
+        for c in cd:
+            fm = lambda x: "n/a" if x is None else f"{x:.2f}"
+            parts = [f"{kd} (n = {v['n']}): operation time {fm(v['op_time'])}, size {fm(v['bytes'])}" for kd, v in c["rank_corr"].items()]
+            rk.append(f"{c['cite_key']}: " + "; ".join(parts))
+        ev += ["Rank correlation of the further tables with the main table over the common algorithms: " + ". ".join(rk) + ". "
+               "A coefficient of 1 means the same ordering; it is computed on few algorithms and should be read only as a rough indication.", ""]
         rr = [(c["cite_key"], c["op_time_ratios"]) for c in cd if c.get("op_time_ratios", {}).get("n")]
         if rr:
             ev += ["The perturbation of the sensitivity analysis can be compared with the real differences between sources. For the same algorithm, "

@@ -92,6 +92,9 @@ def _run_decision(fise):
     config.RESULTS_FILE.write_text(json.dumps(res, indent=1, ensure_ascii=False), encoding="utf-8")
     (config.OUT_DIR / "decision_grid.json").write_text(json.dumps(grid, ensure_ascii=False), encoding="utf-8")
     (config.OUT_DIR / "decision_grid.csv").write_text(decision.grid_csv(grid), encoding="utf-8")
+    extra = decision.extra_csv(config.PAPERS_DIR)
+    if extra:
+        (config.OUT_DIR / "extra_tables.csv").write_text(extra, encoding="utf-8")
     evidence.save({perf[0]: [perf[3]]})        # the source page is evidence: its numbers are traceable
     print(f"[3] decision analysis: {res['grid_size']} grid cells, FIPS effect {res['fips_effect']} -> {config.RESULTS_FILE}")
     return decision.sections(res, config.DOC_NOUN, first_table=3)

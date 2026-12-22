@@ -36,6 +36,11 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
 - The stability under the stress spread is the more realistic one when the tables differ by large factors (see the ratios in the
   Evaluation): when you write about stability, give the lowest value of the stress run and the profile it belongs to, not only the
   base run. Never write "robust" for a selection whose stress stability is below 0.9.
+- Qualify every conclusion about selection or robustness with its scope: "in the evaluated tables", "under the considered constraints",
+  "for the examined parameter sets" or "according to the reported performance figures". Do not write that a selection is "robust",
+  "consistent" or "suitable" in general, and do not claim that an algorithm is the best choice for a kind of device.
+- Agreement of the selected algorithm across tables is not agreement of the full ranking, of the absolute times or generalization
+  across hardware. Say which of these the numbers show (only the first, unless the rank correlations in RESULTS say more).
 - Key generation time is NOT a constraint or a selection criterion of the model; mention it only as reported and compared.
 - Memory is not a constraint of the model: never write "memory budgets" or "memory constraints" as something the model uses.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it
