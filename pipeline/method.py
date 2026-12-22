@@ -52,13 +52,17 @@ def review_method(fise, plan="", noun="thesis", table=True, cited=None):
           if cited is not None and cited != len(fise) else "The sources are listed in the references.")), "",
         *([f"Table 1: Sources reviewed in this {noun} (all entries come from the source files themselves).", "", *rows, ""]
           if table else []),
+        *(["Each source was processed in the same way: a language model wrote a structured sheet from the extracted PDF text, passages were retrieved by semantic search while a section was written, "
+           "every number in a citing sentence or table row was checked by a deterministic match against the extracted text (not the printed page), and the claims were reviewed by a language model. "
+           "These checks reduce errors but do not guarantee correctness. Omissions are likely, extraction can misread a passage, values of different sources are compared only when unit, operation and setting agree, "
+           "and no second reader replicated the review. Page numbers refer to the page index of the PDF file."] if not table else [
         "Each source was processed in the same way. A language model wrote a structured sheet (problem, method, results, limitations) from the extracted PDF text; "
         "while a section was written, relevant passages were retrieved from the PDF text by semantic search. Every number in a sentence that cites a source, and every number in a table row, "
         "was checked by a deterministic match against the extracted text (not the printed page), and the claims were reviewed by a language model. "
         "These checks reduce errors but do not guarantee that an extraction or a transcription is correct. Page numbers in citations refer to the page index of the PDF file.", "",
         "The set of sources is small and was not obtained by a systematic search, so omissions are likely; extraction and retrieval are automatic and can miss or misread a passage; "
         "values from different sources are compared only when the source states the same unit, operation and setting; and no second reader replicated the review. "
-        "Where a source reports its own review method or counts, they are cited as that source's findings.",
+        "Where a source reports its own review method or counts, they are cited as that source's findings."]),
     ]) + "\n"
 
 
@@ -206,7 +210,9 @@ MEM_OK = re.compile(r"(?i)\b(not|future|exclud|without|beyond|ignor|neither|nor|
 
 NOVELTY_RE = re.compile(r"(?i)\b(rather than (offering|providing|presenting) (a |an )?(novel|new)\b|not (a|an) (novel|new) (research )?(finding|result|contribution)|"
                         r"does not (offer|claim|provide) (a |any )?(novel|new)|lacks? (scientific )?novelty)")
-WORDS_FIX = [(re.compile(r"\bsignificantly (alters?|impacts?|affects?|changes?)\b"), lambda m: {"alter": "changes", "alters": "changes", "impact": "affects", "impacts": "affects",
+UNCITED_RE = re.compile(r"(?i)\b(often|commonly|widely|generally|typically|usually|frequently) (assumed|believed|thought|claimed|expected)\b")
+GAP_FIX = (re.compile(r"\b(?:yet )?there is (?:an |a )?(?:absence|lack) of (an? )?(?=(?:transparent|systematic|formal|constraint|decision))"), lambda m: ("yet " if m.group(0).startswith("yet") else "") + "we did not find " + (m.group(1) or ""))
+WORDS_FIX = [GAP_FIX, (re.compile(r"\bsignificantly (alters?|impacts?|affects?|changes?)\b"), lambda m: {"alter": "changes", "alters": "changes", "impact": "affects", "impacts": "affects",
                                                                                             "affect": "affects", "affects": "affects", "change": "changes", "changes": "changes"}[m.group(1)]),
              (re.compile(r"\b(?:[Hh]ighly|[Cc]onsistently|[Ss]ignificantly) ([a-z])"), lambda m: m.group(0)[0].isupper() and m.group(1).upper() or m.group(1))]
 
@@ -223,11 +229,35 @@ def clean_model_text(text, where=""):
             continue
         keep = []
         for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line):
-            if HYPO_RE.search(sent) or NOVELTY_RE.search(sent) or (drop_mem and MEM_RE.search(sent) and not MEM_OK.search(sent)):
+            if HYPO_RE.search(sent) or NOVELTY_RE.search(sent) or (UNCITED_RE.search(sent) and "[" not in sent) or (drop_mem and MEM_RE.search(sent) and not MEM_OK.search(sent)):
                 continue
             for rx, fn in WORDS_FIX:
                 sent = rx.sub(fn, sent)
             keep.append(PLAN_RE.sub(lambda m: ("Future work could " if m.group(1) == "W" else "future work could ") + m.group(2), sent))
+        if keep:
+            out.append(" ".join(keep))
+    return "\n".join(out)
+
+
+def _words(sent):
+    return {w for w in re.findall(r"[a-z]{4,}", sent.lower())}
+
+
+def drop_repeats(earlier, text, threshold=0.6):
+    """Remove from `text` every sentence that repeats a sentence of `earlier` (word overlap above the threshold). The Background section of
+    the models often restates the first paragraph of the Introduction; the repeated sentence adds nothing and costs space."""
+    seen = [_words(x) for x in re.split(r"(?<=[.!?])\s+(?=[A-Z])", earlier) if len(_words(x)) >= 8]
+    out = []
+    for line in text.split("\n"):
+        if not line.strip() or line.lstrip().startswith(("|", "#", "```")):
+            out.append(line)
+            continue
+        keep = []
+        for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line):
+            w = _words(sent)
+            if len(w) >= 8 and any(len(w & x) / min(len(w), len(x)) >= threshold for x in seen):
+                continue
+            keep.append(sent)
         if keep:
             out.append(" ".join(keep))
     return "\n".join(out)

@@ -32,6 +32,7 @@ writer_section.md          what the writer receives for each section (sheets + R
 writer_extra_figure1.md / writer_extra_table1.md / writer_extra_algorithm.md   added when the outline asks for them
 writer_expand.md           used when a section comes out too short
 writer_abstract.md         abstract written after all sections
+writer_shorten.md          shortens a section or the abstract that is far above its word target (numbers and citations may not change)
 reviewer.md                step 4: claims-vs-evidence audit (JSON keys fixed)
 reviewer_input.md          what the reviewer receives
 fixer.md / fixer_rewrite.md   fix loop: rewrite only sections with blocking issues

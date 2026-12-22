@@ -332,14 +332,45 @@ def test_prune_bib_keeps_cited_and_fixes_year_keys():
     assert r"\cite{meyer2025}" in t2 and r"\cite[p. 3]{ok2020,meyer2025}" in t2
 
 
-def test_empirical_resampling_and_worst_case_use_the_other_tables():
+def test_table_swap_and_worst_case_use_the_other_tables():
     main = _toy()
     slow = [dict(a, op_ms=a["op_ms"] * 100, op1_ms=a["op1_ms"] * 100, op2_ms=a["op2_ms"] * 100) for a in main]
-    dr = decision.empirical_draws(main, [slow], 50, 1)
-    assert len(dr) == 50 and {d["FALCON-512"][1] for d in dr} == {main[1]["op_ms"], slow[1]["op_ms"]}
-    assert decision.empirical_draws(main, [slow], 50, 1) == dr                                  # seeded
+    dr = decision.table_draws(main, [slow, main])
+    assert len(dr) == 2 and dr[0]["FALCON-512"][1] == slow[1]["op_ms"] and dr[1]["FALCON-512"][1] == main[1]["op_ms"]   # one draw per table, no random numbers
     wc = decision.worst_case(main, [slow])
     assert wc["algorithms"] == 3 and wc["cells"] > 0 and wc["same"] + wc["changed"] + wc["infeasible"] == wc["cells"]
     assert wc["infeasible"] > 0                                                                   # a time budget met only by the fast table
     g = decision.grid_stability(main, dr)
-    assert 0 < g["mean"] <= 1 and g["min"] <= g["mean"] and g["threshold"] == 0.9
+    assert 0 < g["mean"] <= 1 and g["min"] <= g["mean"] and g["threshold"] == 0.9 and 0 <= g["cells_unanimous"] <= g["cells"]
+
+
+def test_grid_figure_is_self_contained_tikz_and_text_has_no_stale_claims():
+    algs = _toy()
+    res = decision.run_experiment(algs, source={"cite_key": "[X, 2025]", "page": "1", "fips_in_sources": []})
+    fig = decision.grid_figure(res)
+    assert fig.startswith("```tikz") and "\\begin{figure}" in fig and "\\caption" in fig and "includegraphics" not in fig
+    assert fig.count("\\c{") <= res["grid_size"]
+    res["cross_dataset"] = [{"own": True, "meta": dict(zip(decision.OWN_META, ["liboqs", "0.17.0", "abcdef0123456789", "cpu", "os", "gcc", "-O3", "2026", 1.0, 10, 1024])), "cite_key": "own:x", "page": "", "algorithms": 3, "common": 3, "cells_both_feasible": 1,
+                             "cells_both_feasible_fips": 0, "same_choice": 1, "same_choice_fips": 0, "feasible_only_primary": 0, "feasible_only_extra": 0,
+                             "size_diffs": [], "rank_corr": {}, "op_time_ratios": {}}]
+    model, ev = decision.sections(res)
+    assert "No timing was measured" not in model and "comparison of tables" in model and "Figure 1" in ev and "```tikz" in ev
+
+
+def test_cleaning_drops_uncited_assumption_and_gap_claim_and_background_repeats():
+    t = method.clean_model_text("The penalty is lower than the slowdown often assumed for devices. Another fact holds [A, 2020]. Many often assumed things [B, 2021].", "comparative")
+    assert "often assumed for" not in t and "Another fact" in t and "[B, 2021]" in t
+    g = method.clean_model_text("Results exist, yet there is an absence of a transparent decision model to guide users.", "abstract")
+    assert "we did not find a transparent decision model" in g
+    intro = "The transition to post-quantum cryptography is driven by the threat that large-scale quantum computers will compromise existing public-key infrastructure."
+    bg = "The transition to post-quantum cryptography is driven by the threat that large scale quantum computers will compromise existing public-key systems.\nA different sentence about lattices follows with enough words here."
+    out = method.drop_repeats(intro, bg)
+    assert "transition" not in out and "lattices" in out
+
+
+def test_long_author_lists_are_shortened_in_the_submitted_bib():
+    from pipeline import export_latex as ex
+    many = "@misc{a2020,\n  title = {T},\n  author = {" + " and ".join(f"N{i} X" for i in range(10)) + "},\n  year = {2020}\n}\n"
+    few = "@misc{b2020,\n  title = {T},\n  author = {A B and C D},\n  year = {2020}\n}\n"
+    tex, bib, dropped, _ = ex.prune_bib(r"\cite{a2020,b2020}", many + "\n" + few)
+    assert "N0 X and N1 X and N2 X and others" in bib and "N3 X" not in bib and "A B and C D" in bib and dropped == 0

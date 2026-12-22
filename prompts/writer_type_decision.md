@@ -57,9 +57,17 @@ own contribution, a decision model with a computed scenario-grid evaluation. For
 - Say plainly in the Introduction that the selection rule itself is a filter followed by a sort, and name what the paper adds to it: the formal
   definition, the computed grid and its FIPS effect, the check that four strategies agree and why (dominance), the handshake extension,
   and the comparison of the same rule across several performance tables. Do not claim that the rule is more than that.
-- If RESULTS contain "empirical" (source resampling and a worst-case rule over the tables), report in the abstract and in the discussion: the mean stability
-  and how many cells stay below 0.90, and what the worst-case rule changes (cells without a choice). Present these as findings about the dependence on the source
-  of the figures, and say that they mix different machines. They replace the assumed spread as the main evidence of sensitivity; the assumed spreads stay as a check.
+- If RESULTS contain "empirical" (a table swap over the further tables and a worst-case rule), report in the abstract and in the discussion: the mean share of
+  tables that give the same choice, how many cells are not unanimous ("cells_below_090" is the count of cells below 0.90, "cells_unanimous" those with every table agreeing),
+  and what the worst-case rule changes (cells without a choice). Say that these are findings about the dependence on the source of the figures and that there are only
+  a few tables. They replace the assumed spread as the main evidence of sensitivity; the assumed spreads stay as a check.
+- Count the tables from RESULTS "tables": the main table plus "further" further tables ("in_all" in all). Never write "four tables" or any other count that is not
+  "in_all" or "further"; say "the main table and N further tables". A grid has cells, never "configurations": write "8 cells", not "8 configurations".
+- Do not claim a gap in the literature ("there is an absence of ...", "no existing ..."): the review is not systematic. Write "we did not find a ... among the reviewed sources".
+- Do not write what is "often assumed", "commonly believed" or "typically expected" unless a cited source says so in the passages you were given; otherwise leave it out.
+- The Conclusion must not repeat the future-work sentence of the Discussion. It gives two or three takeaways with numbers from RESULTS (for example the choice of a profile and
+  the extra bytes that the FIPS requirement costs in the handshake extension) and then stops; future work is stated once, in the Discussion.
+- The paper contains a figure of the grid and tables written by code: do not draw or describe a figure yourself, and do not write "Figure 1" or table numbers of the Evaluation.
 - Key generation time is NOT a constraint or a selection criterion of the model; mention it only as reported and compared.
 - Memory is not a constraint of the model: never write "memory budgets" or "memory constraints" as something the model uses.
 - Never claim a speed, a security level or a ranking beyond what the model computes. The model selects by constraints; it

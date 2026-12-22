@@ -37,6 +37,17 @@ def _first_sentence(text):
     return re.split(r"(?<=[.!?])\s", body, maxsplit=1)[0][:160]
 
 
+def _shorten(text, limit):
+    """Ask the model once to cut a text that is far above its word limit. The result is used only if it adds no number and no citation
+    that the original did not have and is really shorter; otherwise the original stays (a missing cut is better than a changed claim)."""
+    new = llm.call(config.MODEL_SMART, prompts.load("writer_shorten", limit=limit, text=text), _system(), max_tokens=config.MAX_OUT_WRITE, temperature=0.2).strip()
+    nums = lambda t: set(re.findall(r"\d[\d,]*(?:\.\d+)?", t))
+    cites = lambda t: {m.group(0) for m in CITE_RE.finditer(t)}
+    ok = new and _words(new) < _words(text) and nums(new) <= nums(text) and cites(new) <= cites(text)
+    print(f"  shortened {_words(text)} -> {_words(new)} words" if ok else "  shortening rejected (it changed numbers or citations); the original stays")
+    return new if ok else text
+
+
 def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan="", results="", excerpts="", own=""):
     target = int(sec.get("target_words") or 400)
     level = int(sec.get("level") or 2)
@@ -136,7 +147,7 @@ def run(topic, venue=None):
         index = evidence.open_index()
         evidence.build_index(index)
     _drop_stale_sections(body_secs)
-    written, openings = [], []
+    written, openings, intro_text = [], [], ""
     for i, sec in enumerate(body_secs, 1):
         f = config.SECTIONS_DIR / f"{i:02d}_{_slug(sec['title'])}.md"
         title_l = sec["title"].lower().lstrip("0123456789. ")
@@ -170,9 +181,16 @@ def run(topic, venue=None):
             text = method.noun_fix(text, config.DOC_NOUN)
             if config.PAPER_TYPE == "decision":
                 text = method.clean_model_text(text, title_l)
+                target = int(sec.get("target_words") or 0)
+                has_table = any(ln.lstrip().startswith("|") for ln in text.split("\n"))     # a table is code-written and must not be cut
+                if target and not has_table and _words(text) > 1.2 * target:                  # the page limit is hard: the models overrun their budgets
+                    text = method.clean_model_text(_shorten(text, int(1.1 * target)), title_l)
+                if title_l.startswith("background") and intro_text:
+                    text = method.drop_repeats(intro_text, text)               # the Introduction already said it
             f.write_text(text, encoding="utf-8")
         if config.PAPER_TYPE == "decision" and title_l == "introduction":
             text = method.add_roadmap(text, [x["title"] for x in body_secs])      # the model's own roadmap omits sections
+            intro_text = text
             f.write_text(text, encoding="utf-8")
         written.append(text)
         openings.append(_first_sentence(text))
@@ -188,6 +206,8 @@ def run(topic, venue=None):
         abstract = method.noun_fix(abstract, config.DOC_NOUN)
         if config.PAPER_TYPE == "decision":
             abstract = method.clean_model_text(abstract, "abstract")
+            if _words(abstract) > 195:
+                abstract = method.clean_model_text(_shorten(abstract, 185), "abstract")
         abs_file.write_text(abstract, encoding="utf-8")
 
     if config.PAPER_TYPE == "decision":      # the references list only what is cited: say how many of the sources that is

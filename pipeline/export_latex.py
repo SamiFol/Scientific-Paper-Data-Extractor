@@ -315,6 +315,15 @@ def bib_keys(bib_path):
 CITE_TEX_RE = re.compile(r"\\cite(?:\[[^\]]*\])?\{([^}]*)\}")
 
 
+def short_authors(entry, keep=3, limit=6):
+    """A bibliography entry with more than `limit` authors lists the first `keep` and 'and others' (IEEE style); the page limit is hard and a list of
+    eighteen names costs several lines. The author field is written on one line by literature.bibtex."""
+    def cut(m):
+        names = [x for x in m.group(2).split(" and ") if x.strip()]
+        return m.group(1) + (" and ".join(names[:keep]) + " and others" if len(names) > limit else m.group(2)) + m.group(3)
+    return re.sub(r"(?m)^(\s*author\s*=\s*\{)([^\n]*?)(\},?\s*)$", cut, entry)
+
+
 def prune_bib(tex, bib_text):
     """Return (tex, bib, dropped, renamed): only the entries that the paper cites, and keys whose last four digits disagree with the
     entry year renamed to the year (key and \\cite together), so the .bib that is submitted carries no entries of other papers."""
@@ -340,7 +349,7 @@ def prune_bib(tex, bib_text):
             renamed[key] = new
             e = e.replace("{" + key + ",", "{" + new + ",", 1)
             e = re.sub(r"(citelabel\s*=\s*\{[^}]*?)" + k.group(2) + r"(\])", lambda mm: mm.group(1) + y.group(1) + mm.group(2), e)
-        out.append(e.rstrip() + "\n")
+        out.append(short_authors(e).rstrip() + "\n")
     for old, new in renamed.items():
         tex = CITE_TEX_RE.sub(lambda mm: mm.group(0).replace(mm.group(1), ",".join(new if x.strip() == old else x for x in mm.group(1).split(","))), tex)
     return tex, "\n".join(out), dropped, renamed
