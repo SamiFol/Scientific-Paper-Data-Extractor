@@ -27,8 +27,8 @@ config.set_root(ROOT)                                # out/, papers/ ... absolut
 EMBEDDING = os.getenv("RAG_EMBEDDING", "default")    # "default" = Chroma's built-in model; "hash" = offline test mode
 STORE_DIR = Path(os.getenv("RAG_STORE") or ROOT / ".rag_store")
 STEP_TIMEOUT = int(os.getenv("STEP_TIMEOUT_MIN", "30")) * 60
-STEPS = ("extract", "analyze", "literature", "write", "review", "fix", "lint", "gate", "latex", "pdf", "all")
-TYPES = ("position", "empirical")
+STEPS = ("index", "extract", "analyze", "literature", "write", "review", "fix", "peer", "lint", "gate", "latex", "pdf", "submit", "final", "all")
+TYPES = ("position", "empirical", "thesis", "decision")
 READABLE = {".md", ".txt", ".tex", ".json", ".log", ".bib"}
 ASPECTS = {                                          # what to retrieve for a summary
     "Problem": "What problem does the paper address, why does it matter, and what are its contributions?",
@@ -265,9 +265,9 @@ def _check_text(label, value):
 
 @tool
 async def run_step(step: str, topic: str = "", venue: str = "", paper_type: str = "position",
-                   name: str = "", pages: int = 0) -> str:
+                   name: str = "", pages: int = 0, rag: bool = False, anonymous: bool = False) -> str:
     """Run one stage of the paper pipeline (main.py --step ...). step: extract|analyze|literature|write|review|fix|
-    lint|gate|latex|pdf|all. Slow (minutes) and uses the LLM. Returns the exit code and the end of the log."""
+    peer|lint|gate|latex|pdf|submit|all. anonymous=True: no author names (double-blind venue). Slow (minutes) and uses the LLM. Returns the exit code and the end of the log."""
     if step not in STEPS:
         raise ValueError(f"step must be one of {STEPS}")
     if paper_type not in TYPES:
@@ -281,6 +281,10 @@ async def run_step(step: str, topic: str = "", venue: str = "", paper_type: str 
         args += ["--name", name]
     if pages:
         args += ["--pages", str(pages)]
+    if rag:
+        args += ["--rag"]
+    if anonymous:
+        args += ["--anonymous"]
     if venue and not topic:
         raise ValueError("venue needs a topic")
     if topic:
@@ -301,9 +305,11 @@ async def analyze_topic(topic: str, paper_type: str = "position") -> str:
 
 
 @tool
-async def write_draft(topic: str, venue: str = "", paper_type: str = "position", pages: int = 0) -> str:
-    """Stage 3: write the paper draft from the analysis -> out/paper_draft.md."""
-    return await run_step("write", topic=topic, venue=venue, paper_type=paper_type, pages=pages)
+async def write_draft(topic: str, venue: str = "", paper_type: str = "position", pages: int = 0,
+                      rag: bool = False) -> str:
+    """Stage 3: write the paper draft from the analysis -> out/paper_draft.md. rag=True gives each section
+    passages retrieved from the PDFs; paper_type=thesis writes a long literature-review thesis."""
+    return await run_step("write", topic=topic, venue=venue, paper_type=paper_type, pages=pages, rag=rag)
 
 
 @tool

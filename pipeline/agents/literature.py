@@ -129,9 +129,9 @@ def sheet_entry(f):
     aid = f.get("arxiv_id")
     year = fix_year(f["year"], aid)
     venue = (f.get("venue") or "").strip()
-    venue = "" if venue.lower() in ("n/a", "na", "none", "unknown") else venue
+    venue = "" if venue.lower() in ("n/a", "na", "none", "unknown") or re.search(r"(?i)\bnot (specified|stated|given|available|mentioned)\b|\blikely\b", venue) else venue      # a remark of the model is not a venue
     return {"label": f.get("cite_key"), "title": f["title"], "authors": authors, "year": year, "venue": venue,
-            "arxiv_id": aid, "url": f"https://arxiv.org/abs/{aid}" if aid else None, "source": "pdf"}
+            "arxiv_id": aid, "url": f"https://arxiv.org/abs/{aid}" if aid else f.get("url"), "source": "pdf"}
 
 
 def bibtex(key, e):

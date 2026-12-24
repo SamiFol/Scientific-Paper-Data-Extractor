@@ -23,6 +23,26 @@ def is_code_file(path, paper_type):
     return first.lstrip().startswith("#") and title in CODE_TITLES.get(paper_type, ())
 
 
+def is_kept(path):
+    """True for a section named by --keep ('all' or parts of the names, e.g. 'introduction,discussion'): no step rewrites or deletes it. The abstract is
+    '00_abstract'."""
+    from pipeline import config
+    want = [w.strip().lower() for w in config.KEEP_SECTIONS.split(",") if w.strip()]
+    return bool(want) and not is_code_file(path, config.PAPER_TYPE) and ("all" in want or any(w in path.stem.lower().replace("-", " ") or w in path.stem.lower() for w in want))
+
+
+def section_title(text):
+    """'## 3. Discussion and Limitations' -> 'Discussion and Limitations'."""
+    m = re.search(r"(?m)^#{1,3}\s+(?:[\d.]+\s+)?(.+)$", text)
+    return m.group(1).strip() if m else ""
+
+
+def split_tables(text):
+    """(prose, code-written block): the Comparative Analysis ends with '### Measured/Reported performance ...', which no model may touch."""
+    m = re.search(r"(?m)^### (?:Measured|Reported) performance of the algorithms", text)
+    return (text[:m.start()].rstrip() + "\n", text[m.start():]) if m else (text, "")
+
+
 def _cell(v):
     return " ".join(str(v or "").replace("|", "/").split())
 
@@ -35,6 +55,8 @@ def noun_fix(text, noun):
 
 
 def review_method(fise, plan="", noun="thesis", table=True, cited=None):
+    extra = sum(f.get("kind") == "standard" for f in fise)
+    fise = [f for f in fise if f.get("kind") != "standard"]          # protocol standards were not processed as sources of the review
     n = len(fise)
     sel = next((ln.split(":", 1)[1].strip() for ln in plan.splitlines() if ln.lower().startswith("selection:")), "")
     rows = ["| Source | Title | Year | Venue |", "|---|---|---|---|"]
@@ -47,10 +69,11 @@ def review_method(fise, plan="", noun="thesis", table=True, cited=None):
         f"This {noun} is a structured critical review of a fixed set of {n} sources. It is not a systematic literature "
         "review: no database search, screening or snowballing was carried out for this " + noun + ", and no claim is made "
         "that the set covers the field. " + (f"Selection: {sel}. " if sel else
-        "The sources were chosen by the author; the selection criteria were not recorded. ") +
+        "The sources were chosen by the authors; the selection criteria were not recorded. ") +
         ("Table 1 lists the sources." if table else
          (f"Of these {len(fise)} sources, {cited} are cited in this {noun} and listed in the references; the others were processed but are not cited."
-          if cited is not None and cited != len(fise) else "The sources are listed in the references.")), "",
+          if cited is not None and cited != len(fise) else "The sources are listed in the references."))
+        + (f" In addition, {extra} protocol standards are cited for the limits of the case study." if extra else ""), "",
         *([f"Table 1: Sources reviewed in this {noun} (all entries come from the source files themselves).", "", *rows, ""]
           if table else []),
         *(["Each source was processed in the same way: a language model wrote a structured sheet from the extracted PDF text, passages were retrieved by semantic search while a section was written, "
@@ -76,6 +99,18 @@ KEMS = ("ML-KEM", "HQC")
 def parse_perf_rows(page_text):
     """Rows 'NAME[ref] L1 keygen op2 op3 pk size' of a performance table -> list of tuples (text is whitespace-normalized)."""
     return [m.groups() for m in ROW_RE.finditer(" ".join(page_text.split()))]
+
+
+REF_RE = re.compile(r"\b(ML-KEM-\d+|HQC-\d+|ML-DSA-\d+|FALCON-\d+|SLH-DSA-\d+[sf])\s*(\[\d+\])\s+L\d\s+[\d.]+")
+
+
+def row_refs(page_text):
+    """{'[28]': ['ML-KEM-512', ...]}: the reference a survey attaches to each row. Several references in one table mean that its rows were
+    collected from different papers, so the times need not come from one machine."""
+    out = {}
+    for m in REF_RE.finditer(" ".join(str(page_text).split())):
+        out.setdefault(m.group(2), []).append(m.group(1))
+    return out
 
 
 _PERF_MEMO = {}
@@ -141,29 +176,33 @@ def find_perf_table(fise, papers_dir, cache_file=None):
     return None
 
 
-def comparison_tables(key, page, rows, first_table=2):
+def two_tables(rows, first_table, kem_title, sig_title):
+    """The KEM table and the signature table as Markdown."""
     kem = [r for r in rows if r[0].startswith(KEMS)]
     sig = [r for r in rows if not r[0].startswith(KEMS)]
-    src = f"{key[:-1]}, p. {page}]" if key.endswith("]") else key
-    out = ["### Reported performance of the algorithms", "",
-           f"The two tables below reproduce, without change, the figures in the performance table of {key} (PDF page {page}). "
-           "They are that source's reported values, not measurements of the author. Key-encapsulation mechanisms are "
-           "compared only with each other, and signature schemes only with each other, because their operations and "
-           "output sizes differ. Criteria: NIST security level (L1, L3, L5), time in milliseconds for key generation and "
-           "for the two further operations of each primitive type, public-key size and ciphertext or signature size in "
-           "bytes. The source's table does not state the hardware or implementation in the rows reproduced here, so "
-           "times are comparable within a table only as that source's own figures.", ""]
-    for n, (title, ops, last, data) in enumerate(
-            ((f"Reported performance of key-encapsulation mechanisms {src}", ("Encapsulation (ms)", "Decapsulation (ms)"),
-              "Ciphertext (bytes)", kem),
-             (f"Reported performance of signature schemes {src}", ("Signing (ms)", "Verification (ms)"),
-              "Signature (bytes)", sig)), first_table):
+    out = []
+    for n, (title, ops, last, data) in enumerate(((kem_title, ("Encapsulation (ms)", "Decapsulation (ms)"), "Ciphertext (bytes)", kem),
+                                                  (sig_title, ("Signing (ms)", "Verification (ms)"), "Signature (bytes)", sig)), first_table):
         if not data:
             continue
         out += [f"Table {n}: {title}", "", f"| Algorithm | NIST level | Key generation (ms) | {ops[0]} | {ops[1]} | Public key (bytes) | {last} |",
                 "|---|---|---|---|---|---|---|"]
         out += [f"| {a} | L{lv} | {k} | {o1} | {o2} | {pk} | {sz} |" for a, lv, k, o1, o2, pk, sz in data]
         out.append("")
+    return "\n".join(out)
+
+
+def comparison_tables(key, page, rows, first_table=2):
+    src = f"{key[:-1]}, p. {page}]" if key.endswith("]") else key
+    out = ["### Reported performance of the algorithms", "",
+           f"The two tables below reproduce, without change, the figures in the performance table of {key} (PDF page {page}). "
+           "They are that source's reported values, not measurements of the authors. Key-encapsulation mechanisms are "
+           "compared only with each other, and signature schemes only with each other, because their operations and "
+           "output sizes differ. Criteria: NIST security level (L1, L3, L5), time in milliseconds for key generation and "
+           "for the two further operations of each primitive type, public-key size and ciphertext or signature size in "
+           "bytes. The source's table does not state the hardware or implementation in the rows reproduced here, so "
+           "times are comparable within a table only as that source's own figures.", "",
+           two_tables(rows, first_table, f"Reported performance of key-encapsulation mechanisms {src}", f"Reported performance of signature schemes {src}")]
     return "\n".join(out)
 
 
@@ -191,10 +230,13 @@ def replace_tables(text, block):
 ROADMAP_RE = re.compile(r"(?i)\b(remainder of (this|the) (paper|article)|(paper|article) is (structured|organi[sz]ed)|rest of (this|the) paper)")
 
 
+ROADMAP_SENT_RE = re.compile(r"\b[Tt]he [A-Z][\w ]{2,40}? (?:section )?(?:defines|presents|addresses|summari[sz]es|describes|reviews|discusses|outlines|concludes|reports)\b")
+
+
 def add_roadmap(text, titles):
     """Decision paper: the Introduction ends with a roadmap built from the real section list. Any roadmap the model wrote
     (which tends to omit sections) is removed first; no section numbers are used (the lint forbids them in prose)."""
-    paras = [q for q in text.rstrip().split("\n\n") if not ROADMAP_RE.search(q)]
+    paras = [q for q in text.rstrip().split("\n\n") if not ROADMAP_RE.search(q) and len(ROADMAP_SENT_RE.findall(q)) < 2]
     names = [t for t in titles if t.lower() not in ("introduction", "abstract")]
     if not names:
         return "\n\n".join(paras)
@@ -305,6 +347,7 @@ def clean_model_text(text, where=""):
         m = FOREIGN3_RE.search(text)
         text = text[:m.start()].rstrip() + "\n" if m else text
     text = fix_table_count(text, _results())
+    text = section_rules(text, where)
     text = re.sub(r"\s*[;,]\s*own:[^;,\]]+", "", text)                      # own:x inside a list of citations
     text = re.sub(r"(?<=\[)own:[^;,\]]+\s*[;,]\s*", "", text)
     text = OWN_CITE_RE.sub(" (measurements made for this paper)", text)
@@ -324,6 +367,37 @@ def clean_model_text(text, where=""):
         if keep:
             out.append(" ".join(keep))
     return "\n".join(out)
+
+
+FUTURE_RE = re.compile(r"(?i)\bfuture (work|research|studies)\b")
+MODEL_SENT_RE = re.compile(r"(?i)\b(decision model|scenario[- ]grid|our model|the model (?:computes|selects)|main table|\d+ of \d+ (?:signature )?cells)\b")
+CAUSE_RE = re.compile(r"(?i)\b((?:disagreements?|differences?|discrepanc\w+|variations?)\b[^.;\[]{0,60}?)\b(?:(?:often|frequently|typically|usually|largely|mainly|primarily|mostly) )?(?:stems? from|(?:is|are) (?:likely |probably )?(?:due to|caused by)|results? from)\b")
+
+
+def section_rules(text, where=""):
+    """Decision paper, one rule per place: the Conclusion states no future work (the Discussion does), the Comparative Analysis does not talk about the
+    model that is introduced after it, and a cause that no source is cited for is written as a possibility."""
+    w = where.lower()
+    out = []
+    for line in text.split("\n"):
+        if not line.strip() or line.lstrip().startswith(("|", "#", "```", "Table ")):
+            out.append(line)
+            continue
+        keep = []
+        for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z])", line):
+            if ("conclusion" in w and FUTURE_RE.search(sent)) or ("comparative" in w and MODEL_SENT_RE.search(sent)):
+                continue
+            keep.append(sent if "[" in sent else CAUSE_RE.sub(lambda m: m.group(1) + "may reflect", sent))
+        if keep:
+            out.append(" ".join(keep))
+    return "\n".join(out)
+
+
+def strip_abstract_citations(text):
+    """An IEEE abstract has no references: '[A, 2020; B, 2021]' is removed, 'the device of [A, 2020]' becomes 'that device'."""
+    from pipeline.common import CITE_RE
+    text = re.sub(r"\bthe (\w+) of " + CITE_RE.pattern, r"that \1", text)
+    return re.sub(r"\s+([.,;:])", r"\1", re.sub(r"\s*" + CITE_RE.pattern, "", text))
 
 
 def _words(sent):

@@ -4,7 +4,19 @@
 and takes the sizes from the library. Output on stdout is a CSV in the format of `papers/perf_data`; on stderr a detail table
 (n, median, mean, 5th and 95th percentile in ms).
 
-## Reproduce (Linux, macOS or WSL)
+## Quick way: one command (Linux, best without a virtual machine)
+
+```
+sudo apt install -y git cmake ninja-build gcc make perl curl python3
+bash tools/measure.sh --install
+```
+
+It checks the machine, builds both libraries, pins the fastest core, fixes the clock (sudo; put back at the end), makes 5 runs, and writes the median
+over the runs, the largest difference between two runs and the conditions to `papers/perf_data`. The paper takes its wording from that metadata.
+On Windows, double-click `tools/measure_wsl.bat`: it does the same inside WSL, keeps the laptop awake, asks before it uses the result and saves the earlier
+files in `tools/bench_results/replaced_*`. WSL is a virtual machine and the paper will say so.
+
+## By hand (Linux, macOS or WSL)
 
 ```
 git clone --branch 0.17.0 --depth 1 https://github.com/open-quantum-safe/liboqs && cd liboqs && mkdir build && cd build

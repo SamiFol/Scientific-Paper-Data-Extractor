@@ -28,6 +28,10 @@ def run():
         sheets=json.dumps(fise, ensure_ascii=False), evidence=evidence.as_text() or "NONE (RAG was off)", draft=draft)
     data = json.loads(llm.call(config.MODEL_SMART, prompt, SYSTEM, json_out=True,
                                max_tokens=config.MAX_OUT_ANALYZE))
+    if config.PAPER_TYPE == "decision" and config.CHECK_SENTENCES:
+        from pipeline import verify
+        print("[4] checking every sentence with a number or a citation")
+        data["claims"] = list(data.get("claims") or []) + verify.as_claims(verify.check(fise))
     data["_draft_sha256"] = sha256(draft)   # lets the gate detect a stale review
     config.REVIEW_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 

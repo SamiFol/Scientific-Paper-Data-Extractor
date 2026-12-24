@@ -1,10 +1,11 @@
 """Entry point.
   python main.py "Topic" "Venue"                           # full pipeline, up to PDF (gate in front of export)
-  python main.py --step index|extract|audit|peer|submit|analyze|literature|write|review|fix|lint|gate|latex|pdf "Topic" "Venue"
+  python main.py --step index|extract|audit|peer|submit|analyze|literature|write|review|fix|lint|gate|latex|pdf|final "Topic" "Venue"
   python main.py --type position --name RCTA --pages 8 "Topic" "Venue"
   python main.py --type thesis --rag --pages 40 "Topic" "University"   # literature-review thesis, RAG evidence
   python main.py --type decision --pages 6 --anonymous "Topic" "Conference"   # IEEE short paper: review + decision model
   python main.py --draft old.md "Topic" "Venue"            # audit + rewrite an existing draft
+  python main.py --step prepare --type decision "Topic" "Venue"    # out/chat/send_to_chat.md: upload it to a chat, save the answer, then --step import
   python main.py --force ...                               # export despite gate blockers (loudly)
 Optional files in the project folder:
   plan.txt            - your own plan/targets/budgets, used verbatim (see plan.txt.example)
@@ -15,14 +16,16 @@ import argparse
 import sys
 
 from pipeline import config
-LLM_STEPS = ("extract", "analyze", "write", "review", "fix", "audit", "peer")
+LLM_STEPS = ("extract", "analyze", "write", "review", "fix", "audit", "peer", "final", "ask")
 
 
 def build_parser():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("topic", nargs="?", default="Paper topic")
     p.add_argument("venue", nargs="?", default="Target venue")
-    p.add_argument("--step", choices=[*LLM_STEPS, "index", "literature", "lint", "gate", "latex", "pdf", "submit", "all"], default="all")
+    p.add_argument("--step", choices=[*LLM_STEPS, "index", "literature", "lint", "gate", "latex", "pdf", "submit", "restore", "prepare", "import", "all"], default="all",
+                   help="prepare = one file for a chat window (Claude, Grok, ...); import = check the chat's answer and use it; ask = the same through the API; "
+                        "final = one pass with the better model MODEL_FINAL over the finished free draft; all = everything else")
     p.add_argument("--type", choices=["position", "empirical", "thesis", "decision"],
                    help="position = no results of our own; thesis = long literature review (chapters); "
                         "decision = short conference paper: review + computed decision model (needs a performance table in the PDFs)")
@@ -38,10 +41,18 @@ def build_parser():
     p.add_argument("--author", help="authors for LaTeX (default: Anonymous Authors)")
     p.add_argument("--twocolumn", action="store_true", help="two-column LaTeX")
     p.add_argument("--fresh", action="store_true", help="delete analysis, sections and draft before running")
+    p.add_argument("--keep", help="sections that --fresh and the rewriting steps leave alone: 'all' or names, e.g. introduction,discussion")
+    p.add_argument("--from", dest="from_backup", default="", help="--step restore: name of the folder in out/backups (default: the newest)")
+    p.add_argument("--improve", action="store_true", help="prepare/ask: give the present text too and ask for a better version of it")
+    p.add_argument("--full", action="store_true", help="prepare/ask: full sheets of all sources (larger file)")
+    p.add_argument("--answer", default="", help="import: file with the answer of the chat (default: out/chat/answer.md)")
+    p.add_argument("--model", default="", help="ask: provider:model for this request only (default: MODEL_SMART)")
     p.add_argument("--strict-extract", action="store_true", help="fail if a sheet is truncated or unparsable")
     p.add_argument("--no-fix", action="store_true", help="skip the automatic fix loop in the full run")
     p.add_argument("--no-literature", action="store_true", help="skip arXiv/DBLP lookup in the full run")
     p.add_argument("--download", action="store_true", help="literature: download found arXiv PDFs into papers/")
+    p.add_argument("--main-table", help="decision: main performance table: a CSV of papers/perf_data measured by you (default own_liboqs.csv) or 'source' = the table in the PDFs")
+    p.add_argument("--case-study", action="store_true", help="decision: add the case study with the QUIC and TCP limits of papers/limits (off by default)")
     p.add_argument("--rag", action="store_true", help="writer: give each section passages retrieved from the PDFs (RAG)")
     p.add_argument("--rag-k", type=int, help="RAG: passages per section (default 8)")
     p.add_argument("--force", action="store_true", help="export even if the quality gate has blockers")
@@ -67,6 +78,12 @@ def apply_args(a):
         config.TARGET_WORDS = a.words
     if a.draft:
         config.PREVIOUS_DRAFT = a.draft
+    if a.keep:
+        config.KEEP_SECTIONS = a.keep
+    if a.main_table:
+        config.MAIN_TABLE = a.main_table
+    if a.case_study:
+        config.CASE_STUDY = True
     if a.rag:
         config.USE_RAG = True
     if a.rag_k:
@@ -94,6 +111,8 @@ def main(argv=None):
         raise SystemExit("Type 'empirical' needs real results: create project_status.txt, or use --type position.")
     if step in LLM_STEPS or step == "all":
         config.require_api_key()
+        from pipeline import llm
+        llm.report_models()
 
     from pipeline import cache, evidence, export_latex, export_pdf, fixloop, gate, lint   # noqa: E401  (after config is set)
     from pipeline.agents import analyst, auditor, extractor, literature, reviewer, writer
@@ -130,6 +149,29 @@ def main(argv=None):
                 left = fixloop.run()
                 if left:
                     print(f"[fix] {len(left)} blocker(s) remain after the peer revisions")
+        if step == "prepare":
+            from pipeline import chat
+            chat.prepare(a.topic, a.venue, improve=a.improve, full=a.full)
+        if step in ("import", "ask"):
+            from pipeline import chat
+            left = chat.import_answer(a.answer, force=a.force) if step == "import" else chat.ask(a.topic, a.venue, a.improve, a.full, a.model)
+            if left:
+                return 1
+            if config.has_api_key():             # the free check of the new text; without a key the gate asks for it before the export
+                reviewer.run()
+        if step == "restore":                    # earlier prose back, computed parts from the present data; then the free check of the restored text
+            used = cache.restore(a.from_backup)
+            fise = extractor.load_all()
+            if config.PAPER_TYPE == "decision":
+                writer.refresh_computed(fise)
+            fixloop.rebuild(fise)
+            print(f"[restore] text of {used.name} is back; the text before it is saved in out/backups. Use --keep all to protect it.")
+            if config.has_api_key():
+                reviewer.run()
+        if step == "final":                      # the only step that uses MODEL_FINAL; the free models then review the new text
+            from pipeline import final
+            final.run()
+            reviewer.run()
         if step == "lint":
             lint.run()
         if step in ("gate", "latex", "pdf", "all"):

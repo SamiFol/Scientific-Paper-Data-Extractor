@@ -27,6 +27,32 @@ def _system():
     return prompts.load("writer", global_rules=GLOBAL_RULES, type_rules=prompts.load(f"writer_type_{t}"))
 
 
+SOURCES_ONLY = ("background", "comparative")            # sections about the sources: the model's results are not shown to the writer, so they cannot end up there
+
+
+def section_rules(title):
+    """The rules of one section from prompts/writer_decision_sections.md ('[Title]' starts a block)."""
+    text = "\n" + prompts.load("writer_decision_sections")
+    for block in re.split(r"\n(?=\[[^\]\n]+\]\n)", text):
+        m = re.match(r"\s*\[([^\]]+)\]\n(.*)", block, re.S)
+        if m and m.group(1).strip().lower() == title.strip().lower():
+            return f"RULES FOR THIS SECTION ({m.group(1)}):\n{m.group(2).strip()}"
+    return ""
+
+
+def guidance(title):
+    """Section rules and computed facts, for every step that rewrites a section (writer, fix loop, peer revision, final step)."""
+    if config.PAPER_TYPE != "decision":
+        return ""
+    facts = ""
+    if not title.lower().startswith(SOURCES_ONLY) and config.RESULTS_FILE.exists():
+        try:
+            facts = decision.writer_facts(json.loads(config.RESULTS_FILE.read_text(encoding="utf-8")))
+        except (KeyError, ValueError):
+            facts = ""
+    return "\n\n".join(x for x in (section_rules(title), facts) if x)
+
+
 def _sources(section, fise):
     wanted = set(section.get("papers") or [])
     return [f for f in fise if f["cite_key"] in wanted] or fise
@@ -46,7 +72,7 @@ def _shorten(text, limit):
     for attempt in (1, 2):
         new = llm.call(config.MODEL_SMART, prompts.load("writer_shorten", limit=limit, text=note + text), _system(), max_tokens=config.MAX_OUT_WRITE, temperature=0.2).strip()
         added_n, added_c = nums(new) - nums(text), cites(new) - cites(text)
-        if new and _words(new) < _words(text) and not added_n and not added_c:
+        if new and 0.6 * limit <= _words(new) < _words(text) and not added_n and not added_c:      # a cut-off answer is no shortening
             print(f"  shortened {_words(text)} -> {_words(new)} words")
             return new
         print(f"  shortening attempt {attempt} rejected (new numbers {sorted(added_n)[:4]}, new citations {sorted(added_c)[:3]}, {_words(new)} words)")
@@ -55,7 +81,7 @@ def _shorten(text, limit):
     return text
 
 
-def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan="", results="", excerpts="", own=""):
+def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan="", results="", excerpts="", own="", facts=""):
     target = int(sec.get("target_words") or 400)
     level = int(sec.get("level") or 2)
     head = "#" * level + " " + sec["title"]
@@ -70,6 +96,10 @@ def _write_section(i, sec, ctx, fise, written, openings, title, topic, status, p
     if own:                           # the model must describe the paper's own contribution exactly as the code did
         extras.append("OWN CONTRIBUTION, already written by the code (describe the decision model and its findings ONLY as these "
                       "two sections do; copy numbers exactly; do not add constraints, metrics or claims that are not here):\n" + own)
+    if config.PAPER_TYPE == "decision" and section_rules(sec["title"]):
+        extras.append(section_rules(sec["title"]))
+    if facts:
+        extras.append(facts)
     dump = lambda x: json.dumps(x, ensure_ascii=False)
     prompt = prompts.load(
         "writer_section", title=title, topic=topic, paper_type=config.PAPER_TYPE,
@@ -118,14 +148,39 @@ def _run_decision(fise):
     return decision.sections({**res, "grid": grid}, config.DOC_NOUN, first_table=3)      # Figure 1 needs the cells
 
 
+def refresh_computed(fise):
+    """Compute results.json and the code-written parts again and put them into the present sections; the prose stays as it is. No model is asked."""
+    model, evaluation = _run_decision(fise)
+    res = json.loads(config.RESULTS_FILE.read_text(encoding="utf-8"))
+    for f in sorted(config.SECTIONS_DIR.glob("*.md")):
+        text = f.read_text(encoding="utf-8")
+        t = method.section_title(text).lower()
+        prose, table = method.split_tables(text)
+        if t == "decision model":
+            f.write_text(model, encoding="utf-8")
+        elif t == "evaluation":
+            f.write_text(evaluation, encoding="utf-8")
+        elif table and (res.get("source") or {}).get("own"):
+            f.write_text(prose + "\n" + decision.measured_tables(res, config.DOC_NOUN, 1) + "\n", encoding="utf-8")
+    files = [f for f in config.SECTIONS_DIR.glob("*.md")]
+    known = {f["cite_key"] for f in fise if f.get("kind") != "standard"}
+    used = {k for f in files if not method.is_method_title(method.section_title(f.read_text(encoding="utf-8"))) for m in CITE_RE.finditer(f.read_text(encoding="utf-8")) for k in cite_parts(m.group(1))} & known
+    plan = config.PLAN_FILE.read_text(encoding="utf-8").strip() if config.PLAN_FILE.exists() else ""
+    for f in files:
+        if method.is_method_title(method.section_title(f.read_text(encoding="utf-8"))):
+            f.write_text(method.review_method(fise, plan, config.DOC_NOUN, table=False, cited=len(used)), encoding="utf-8")
+
+
 def _drop_stale_sections(body_secs):
     """A new outline (analysis changed) must not reuse sections or the abstract written for the old one."""
     sig = hashlib.sha256("\n".join(f"{s['level']}|{s['title']}" for s in body_secs).encode()).hexdigest()[:16]
     marker = config.SECTIONS_DIR / ".outline"
     old = marker.read_text(encoding="utf-8").strip() if marker.exists() else None
     if old != sig:
-        stale = list(config.SECTIONS_DIR.glob("*.md"))
+        stale = [f for f in config.SECTIONS_DIR.glob("*.md") if not method.is_kept(f)]
         if stale:
+            from pipeline import cache
+            cache.backup()
             print(f"[3] the outline changed: removing {len(stale)} section file(s) written for the old outline")
         for f in stale:
             f.unlink()
@@ -144,6 +199,8 @@ def run(topic, venue=None):
     plan = config.PLAN_FILE.read_text(encoding="utf-8").strip() if config.PLAN_FILE.exists() else ""
     dec = _run_decision(fise) if config.PAPER_TYPE == "decision" else None      # writes out/results.json before it is read
     results = config.RESULTS_FILE.read_text(encoding="utf-8").strip() if config.RESULTS_FILE.exists() else ""
+    res_json = json.loads(results) if dec and results else {}
+    facts = decision.writer_facts(res_json) if (res_json.get("source") or {}) and res_json.get("strategies") else ""
     skip = ("abstract", "reference") + (() if results else ("results", "experimental results"))
     for s_ in outline:
         if not results and s_["title"].lower().lstrip("0123456789. ").startswith(("results", "experimental results")):
@@ -173,19 +230,23 @@ def run(topic, venue=None):
             if index is not None:
                 excerpts, found = evidence.for_section(sec, fise, index=index)
                 evidence.save(found)
-            text = _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan, results,
-                                  excerpts, own="\n\n".join(dec) if dec else "")
+            about_sources = bool(dec) and title_l.startswith(SOURCES_ONLY)
+            text = _write_section(i, sec, ctx, fise, written, openings, title, topic, status, plan,
+                                  "NONE (this section is about the sources only)" if about_sources else results,
+                                  excerpts, own="\n\n".join(dec) if dec and not about_sources else "", facts="" if about_sources else facts)
             target = int(sec.get("target_words") or 0)
             if config.PAPER_TYPE == "decision" and target:                    # before the code-written tables are put in: only prose is cut
                 text = method.clean_model_text(text, title_l)
                 if _words(text) > 1.2 * target and not any(ln.lstrip().startswith("|") for ln in text.split("\n")):    # the page limit is hard: the models overrun their budgets
                     text = _shorten(text, int(1.1 * target))
             if config.PAPER_TYPE in REVIEW_LIKE and title_l.startswith("comparative") \
-                    and "reported performance of the algorithms" not in text.lower():
+                    and not re.search(r"(?i)(reported|measured) performance of the algorithms", text):
                 perf = method.find_perf_table(fise, config.PAPERS_DIR)
                 if perf:                      # tables built by code from the source's own table
                     first = 2 if config.PAPER_TYPE == "thesis" else 1           # thesis: Table 1 = the list of sources
-                    text = method.replace_tables(text, method.comparison_tables(*perf[:3], first_table=first))
+                    own_main = (res_json.get("source") or {}).get("own")
+                    text = method.replace_tables(text, decision.measured_tables(res_json, config.DOC_NOUN, first) if own_main
+                                                 else method.comparison_tables(*perf[:3], first_table=first))
                     if first == 2:
                         text = re.sub(r"\bTable 1\b", "Tables 2 and 3", text.split("### Reported performance")[0]) \
                             + "### Reported performance" + text.split("### Reported performance", 1)[1]
@@ -211,17 +272,17 @@ def run(topic, venue=None):
     else:
         print("[3] writing the abstract")
         abstract = llm.call(config.MODEL_SMART, prompts.load("writer_abstract", title=title,
-                            paper_type=config.PAPER_TYPE, body=body), _system(), max_tokens=2000)
+                            paper_type=config.PAPER_TYPE, body=body) + (f"\n\n{section_rules('Abstract')}\n\n{facts}" if facts else ""), _system(), max_tokens=2000)
         abstract = method.noun_fix(abstract, config.DOC_NOUN)
         if config.PAPER_TYPE == "decision":
             abstract = method.clean_model_text(abstract, "abstract")
             if _words(abstract) > 195:
                 abstract = method.clean_model_text(_shorten(abstract, 185), "abstract")
-            abstract = method.with_heading(abstract, "## Abstract")
+            abstract = method.with_heading(method.strip_abstract_citations(abstract), "## Abstract")
         abs_file.write_text(abstract, encoding="utf-8")
 
     if config.PAPER_TYPE == "decision":      # the references list only what is cited: say how many of the sources that is
-        known = {f["cite_key"] for f in fise}
+        known = {f["cite_key"] for f in fise if f.get("kind") != "standard"}
         used = {k for t in written + [abstract] if not t.lstrip().startswith("## Review Method")
                 for m in CITE_RE.finditer(t) for k in cite_parts(m.group(1))} & known
         for idx, t in enumerate(written):

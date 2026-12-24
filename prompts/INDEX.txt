@@ -28,6 +28,10 @@ analyst_outline_thesis.md  required outline for a literature-review thesis (chap
 analyst_outline_decision.md  required outline for the short IEEE paper: review + decision model (code-written sections)
 writer.md                  step 3: writing style and rules
 writer_type_position.md / writer_type_empirical.md / writer_type_thesis.md / writer_type_decision.md   extra rules by paper type
+writer_decision_sections.md   decision paper: the rules of each section, one [Title] block per section
+verify_sentences.md / verify_sentences_input.md   sentence check: every sentence with a number or a citation against the sheets
+chat_pack.md / chat_fix.md   --step prepare|import|ask: the one file for a chat, and the message with the corrections
+final_polish.md            --step final: one pass with the better model
 writer_section.md          what the writer receives for each section (sheets + RAG passages when --rag)
 writer_extra_figure1.md / writer_extra_table1.md / writer_extra_algorithm.md   added when the outline asks for them
 writer_expand.md           used when a section comes out too short

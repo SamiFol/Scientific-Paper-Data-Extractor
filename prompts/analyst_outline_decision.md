@@ -9,7 +9,7 @@ Use level 2 ("##") only, no level-3 entries. In this order, with these exact tit
     exactly 2 research questions, both answered by the computed Evaluation tables (for example: how much does the
     choice of rule or the FIPS requirement change the selected algorithm; which algorithms are never selected), the
     contribution in one paragraph (a compact review + a decision model evaluated on a scenario grid computed from the
-    figures reported by one source + a handshake extension (KEM and signature, chain depth) + a comparison with further performance tables, including
+    main performance table, which is measured for this paper or reported by one source, as RESULTS say + a handshake extension (KEM and signature, chain depth) + a case study with published protocol limits when RESULTS contain "protocol_limits" + a comparison with further performance tables, including
     measurements made for this paper with liboqs when the results contain them), and the structure of the paper, which names sections by title and never by number;
   Background and Related Work (about 280 words): the quantum threat, the algorithm families and their status as the
     sources state it, notable breaks as the sources report them, existing adoption studies and tools named in the sources;
@@ -19,7 +19,7 @@ Use level 2 ("##") only, no level-3 entries. In this order, with these exact tit
   Decision Model (target_words 0, written by the code);
   Evaluation (target_words 0, written by the code);
   Discussion and Limitations (about 300 words, no more: the evaluation tables need the space): what the computed findings mean for a practitioner, threats to
-    validity (one main source table, perturbation instead of measurement, illustrative budgets, no real deployment, and the run-to-run difference of the measurements made for this paper, taken from RESULTS "repeat_max_rel_diff_pct", on a virtual machine), and what
+    validity (one main source table, perturbation instead of measurement, illustrative budgets, no real deployment, and the run-to-run difference of the measurements made for this paper, taken from RESULTS "repeat_max_rel_diff_pct_max"), and what
     would be needed to extend this work;
   Conclusion (about 150 words).
 The sum of target_words over the sections you plan must be about 50 percent of the requested length, because the code

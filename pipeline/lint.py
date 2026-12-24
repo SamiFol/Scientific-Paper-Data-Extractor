@@ -23,8 +23,9 @@ REPEATS = "Repeated openings or sentences"
 ABSTRACT_LONG = "Abstract longer than 250 words"
 SECTION_REFS = "Section numbers cited in prose"
 PROMISES = "Hypotheses or evaluations promised but not carried out"
+OVERCLAIMS = "Claims stronger than the computed evidence"
 TERMS = "Wording to fix (known errors from the review brief)"
-BLOCKING = (PLACEHOLDERS, OWN_CLAIMS, UNKNOWN_CITES, CITED_NUMBERS, UNTRACED, TABLE_MISMATCH, SECTION_REFS, PROMISES)
+BLOCKING = (PLACEHOLDERS, OWN_CLAIMS, UNKNOWN_CITES, CITED_NUMBERS, UNTRACED, TABLE_MISMATCH, SECTION_REFS, PROMISES, OVERCLAIMS)
 
 PAGE_RE = re.compile(r"\(pp?\.\s*\d+(?:\s*[-–]\s*\d+)?\)")   # page references like (p. 5) are not claims
 ID_RE = re.compile(r"\b(?:FIPS|SP|IR|RFC)\s*\d+(?:[-–]\d+)*")
@@ -140,10 +141,50 @@ TERM_WATCH = [
     (r"(?i)\bset of standardi[sz]ed algorithms", "FALCON and HQC are not covered by the FIPS documents reviewed: say 'the parameter sets evaluated here'"),
     (r"(?i)\b(frequently|often|largely) dominat\w+|\bdominat\w+ the selection", "'dominate' is a term of the model (a choice better on both criteria): say in how many cells a scheme is selected"),
     (r"(?i)\bhighly consistent\b|\bsignificantly (alter|change)\w*", "state the numbers (cells that agree, cells that change) instead of this wording"),
+    (r"(?i)\bcycles\b(?![^.]*(?:thousand|kilo|million|kcycles))[^.]{0,60}\b\d{1,3},\d{3}\b(?!,)", "check the unit: tables of cycle counts are often in thousands of cycles"),
     (r"\bEnc/Sign\b", "name the operation: encapsulation (KEM) or signing (signature)"),
     (r"(?i)\b(this (thesis|paper|review|study)|we|our)\b[^.]{0,60}\bsystematic (literature )?review\b", "no systematic search was run"),
     (r"(?i)\b(\d+(\.\d+)?x|(two|three|four|five|ten|\d+(\.\d+)?) times) (faster|slower)\b", "a speed ratio needs its benchmark, platform and operations"),
 ]
+
+
+NO_CHOICE_RE = re.compile(r"(?i)\b(none|no (?:feasible )?(?:choice|algorithm|scheme|signature)|without a (?:feasible )?choice|infeasible)\b")
+RUNS_RE = re.compile(r"(?i)\b(two|three|four|five|\d+|repeated|both|all|the) runs\b|\bbetween (the )?runs\b|\brun-to-run\b")
+
+
+def overclaims(sent, results):
+    """Statements of earlier drafts that the numbers in results.json do not support (decision paper)."""
+    out = []
+    if re.search(r"\bFIPS\b", sent) and re.search(r"(?i)\b(shift|switch|move|force|necessitat)\w*", sent) and "ML-DSA" in sent and not NO_CHOICE_RE.search(sent) \
+            and ((results.get("fips_effect") or {}).get("became_infeasible") or 0):
+        out.append("say how many cells keep no choice, not only that the choice moves to ML-DSA")
+    if RUNS_RE.search(sent) and re.search(r"(?i)implementation(-specific)? (factors?|differences?|effects?)", sent) and not re.search(r"(?i)\bnot\b", sent):
+        out.append("two runs of one build show run-to-run variation, not an effect of the implementation")
+    if "OpenSSL" in sent and re.search(r"(?i)unanimous", sent) and not re.search(r"(?i)\b(not|except|without|separate\w*)\b", sent):
+        out.append("the OpenSSL table is not part of the unanimous cells")
+    lost = (results.get("fips_effect") or {}).get("became_infeasible")
+    if lost and re.search(rf"(?i)\b{lost} of (?:those|these|them)\b", sent):
+        out.append(f"the {lost} cells without a choice are not part of the cells that change: they are other cells")
+    if re.search(r"(?i)\b(?:these|existing|current|previous|prior|other) (?:\w+ )?(?:studies|works?|benchmarks|literature|approaches|research)\b[^.]*\b(?:lacks?|fails?|suffers?|ignores?|overlooks?)\b", sent) or re.search(r"(?i)\bthey (?:often |usually )?lack\b", sent):
+        out.append("a gap in the literature is claimed, but the review is not systematic: say what the sources do and what this paper adds")
+    by_lib = results.get("repeat_pct_by_library") or {}
+    allowed = {str(v): k for k, v in by_lib.items()} or ({str(results["repeat_max_rel_diff_pct_max"]): ""} if results.get("repeat_max_rel_diff_pct_max") else {})
+    m = re.search(r"(?i)up to (\d+(?:\.\d+)?)\s?%", sent)
+    if allowed and m and (RUNS_RE.search(sent) or "across runs" in sent) and "key generation" not in sent.lower():
+        if m.group(1) not in allowed:
+            out.append(f"the run-to-run difference is {', '.join(f'{v} % {k}'.strip() for v, k in allowed.items())}")
+        elif by_lib and allowed[m.group(1)].lower() not in sent.lower() and len(by_lib) > 1:
+            out.append(f"{m.group(1)} % belongs to {allowed[m.group(1)]}: name the library")
+    for x in results.get("profiles_broken_by_other_tables") or []:          # a time set against a budget must be the one the model computes
+        if x["choice"] in sent and "(budget " not in sent and re.search(r"(?i)\bbudget\b", sent) and re.search(rf"\b{x['max_ms']:g} ms\b", sent):
+            times = {float(t.replace(",", "")) for t in re.findall(r"(?i)\b(?:needs?|requires?|takes?|requiring|taking) (?:about )?(\d[\d,]*(?:\.\d+)?) ms\b", sent)} - {float(x["max_ms"])}
+            ok = {y["ms"] for y in results["profiles_broken_by_other_tables"]} | {float(y["max_ms"]) for y in results["profiles_broken_by_other_tables"]}
+            if times - ok:
+                out.append(f"{x['choice']} needs {x['ms']:g} ms (the operation time of the model), not {', '.join(f'{t:g}' for t in sorted(times - ok))} ms")
+                break
+    if re.search(r"(?i)\b(isolated benchmarks?|high-level guidance|categorical guidance)\b", sent) and re.search(r"(?i)recommend|selection|Song|Zhebka", sent) and "[" in sent:
+        out.append("a source that recommends or ranks algorithms is not an 'isolated benchmark': say what it does")
+    return out
 
 
 def term_watch(prose):
@@ -171,7 +212,7 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
     all_vals = own_vals + [v for vs in sheet_vals.values() for v in vs]
     r = {k: [] for k in (PLACEHOLDERS, OWN_CLAIMS, UNKNOWN_CITES, CITED_NUMBERS, UNTRACED,
                          UNTRACED_INTS, TABLE_MISMATCH, TABLE_UNVERIFIED, UNCITED, REPEATS, ABSTRACT_LONG, TERMS,
-                         SECTION_REFS, PROMISES)}
+                         SECTION_REFS, PROMISES, OVERCLAIMS)}
 
     for ln in body.splitlines():
         if PLACEHOLDER_RE.search(ln):
@@ -189,7 +230,14 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
                     if MEMORY_RE.search(sent) and MEMORY_MODEL.search(sent) and not MEMORY_OK.search(sent):
                         r[PROMISES].append(sent.strip()[:140])
     cited = set()
+    try:
+        own_results = json.loads(results_text) if paper_type == "decision" and results_text.strip().startswith("{") else {}
+    except ValueError:
+        own_results = {}
     for sent in units(prose):
+        if own_results and not sent.lstrip().startswith("|"):
+            for why in overclaims(sent, own_results):
+                r[OVERCLAIMS].append(f"{sent.strip()[:140]} -> {why}")
         hedged = bool(HEDGE.search(sent))
         ours = paper_type in ("position", "thesis") and any(re.search(p, sent, re.I) for p in OUR_CLAIMS)
         pats = GENERIC_CLAIMS if paper_type != "decision" else [p for p in GENERIC_CLAIMS if "empirically" in p or "consistently" in p or "parity" in p]
@@ -218,6 +266,12 @@ def lint(md, fise, paper_type, plan_text="", results_text="", extra_keys=(), pas
                     r[CITED_NUMBERS].append(f"{tok} cites {', '.join(known_keys)}: ...{ctx}...")
             elif not covered(v, dec, all_vals):
                 r[UNTRACED if (dec or pct) else UNTRACED_INTS].append(f"{tok}  ...{ctx}...")
+
+    swaps = (own_results.get("strategies") or {}).get("time_first_swaps") or {}
+    if ab and swaps:                              # the main finding needs its names
+        missing = [n for n in ("FALCON", "ML-DSA") if n not in ab.group(1) and any(n in k for k in swaps)]
+        if missing:
+            r[OVERCLAIMS].append(f"{' '.join(ab.group(1).split()[:12])} -> the abstract does not name {' and '.join(missing)}: say which signature scheme the byte priority and which one the time priority selects")
 
     texts = {f["cite_key"]: [json.dumps(f, ensure_ascii=False)] + list((passages or {}).get(f["cite_key"], [])) for f in fise}
     r[TABLE_MISMATCH], r[TABLE_UNVERIFIED] = table_checks(prose, texts, lookup=lookup)

@@ -1,0 +1,14 @@
+{
+ "library": "liboqs",
+ "version": "0.17.0",
+ "commit": "53cad902c0e2b9104de2497c0cf2c86d1f6a2b83",
+ "cpu": "an Intel Core Ultra 7 255U laptop processor (4 virtual cores in a Linux virtual machine on the authors' laptop, AVX2 available)",
+ "os": "Ubuntu 22.04",
+ "compiler": "gcc 11.4.0",
+ "flags": "-O3, static library of the 17 algorithms, no OpenSSL, CPU-optimised code paths enabled",
+ "date": "2026-12-22",
+ "min_seconds": 1.0,
+ "min_runs": 10,
+ "message_bytes": 1024,
+ "repeat_max_rel_diff_pct": 33.4
+}

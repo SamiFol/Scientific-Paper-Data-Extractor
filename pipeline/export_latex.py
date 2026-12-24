@@ -58,6 +58,53 @@ def esc(s):
     return "".join(SPECIAL.get(c) or UNICODE.get(c) or c for c in s)
 
 
+NOUN_BEFORE = re.compile(r"(?:^|[.!?:;]\s+|\b(?:of|as|by|from|than|with|in|to)\s+)$")
+VERB_BEFORE = re.compile(r"(?:,|\band|\bwhile|\bbut|\bthat|\bwhere)\s+$")
+NO_VERB = re.compile(r"\s+(?:and|or|but|for|in|on|at|of|to|with|by|from|as|is|are|was|were|which|that|while|when|[^a-z])")
+
+
+def name_textual_citations(md, authors):
+    """'[Song et al., 2026] rank ...' -> 'Song et al. [Song et al., 2026] rank ...': in a numbered style the sentence would otherwise start with '[1]'.
+    Only a single citation that is a part of the sentence gets the name: at its start, after 'of/as/...', or after a comma or 'and' when a verb follows.
+    `authors` is {label: first author}; two sources with the same surname get the initial."""
+    from collections import Counter
+    fam = lambda lab: re.split(r" et al\.| & |,", lab)[0].strip()
+    same = Counter(fam(k) for k in authors)
+
+    def name(lab):
+        short = lab.rsplit(",", 1)[0].strip()
+        first = (authors.get(lab) or "").strip()
+        return f"{first[0]}. {short}" if same[fam(lab)] > 1 and first and fam(lab) in first else short
+
+    out, code, refs = [], False, False
+    for line in md.split("\n"):
+        if line.startswith("```"):
+            code = not code
+        refs = refs or line.startswith("## References")
+        if code or refs or line.lstrip().startswith(("|", "#", "- ")) or re.match(r"Table \d+:", line):
+            out.append(line)
+            continue
+        done = ""
+        pos = 0
+        for m in re.finditer(r"\[([^\[\];]+)\]", line):
+            lab = _norm(m.group(1))
+            if lab not in authors:
+                continue
+            before, after = line[pos:m.start()], line[m.end():]
+            done += before
+            pos = m.end()
+            sofar = done.rstrip()
+            listed = re.match(r"\s+\d", after)                         # '[A, 2020] 1.00 and 0.62': a label in a list of values
+            noun = NOUN_BEFORE.search(done) and not listed
+            verb = VERB_BEFORE.search(done) and re.match(r"\s+[a-z]+", after) and not NO_VERB.match(after)
+            pair = re.search(r"\]\s+and\s+$", done) and re.search(r"(?:of|from|by)\s+[^\[\]]*\[[^\]]+\]\s+and\s+$", done)       # 'the tables of [A] and [B]'
+            if (noun or verb or pair) and not sofar.endswith(name(lab)):
+                done += name(lab) + "\u00a0"
+            done += m.group(0)
+        out.append(done + line[pos:])
+    return "\n".join(out)
+
+
 def _norm(s):
     return re.sub(r"\s+", " ", s).strip()
 
@@ -90,6 +137,9 @@ def inline(text, cmap):
         return put((r"\cite[" + esc(loc) + "]{" if loc else r"\cite{") + ",".join(keys) + "}")
 
     text = re.sub(r"\[([^\[\]]+)\]", cite, text)
+    text = re.sub(r"(?<=\d) %", "%", text)                                   # one form in the whole paper: 17.6%
+    text = re.sub(r"\(p\. (\d+)-(\d+)\)", lambda m: "(pp." + put("~") + f"{m.group(1)}–{m.group(2)})", text)
+    text = re.sub(r"(?<![\w'])'([^'\n]{2,60})'(?!\w)", r"‘\1’", text)
 
     # ghilimele drepte -> tipografice
     text = re.sub(r'"([^"\n]+)"', lambda m: "“" + m.group(1) + "”", text)
@@ -435,7 +485,11 @@ def convert_file(md_path=None, tex_path=None, author=None, twocolumn=False, no_f
     tpl = load_template(template_dir) if template_dir else None
     if bib_file is None and (config.ROOT / "refs.bib").exists():
         bib_file = config.ROOT / "refs.bib"
-    tex = md_to_latex(md_path.read_text(encoding="utf-8"), author, twocolumn, no_figures, strict, tpl,
+    md = md_path.read_text(encoding="utf-8")
+    if tpl and "conference" in str(tpl.get("options", "")):       # IEEE style: [1]
+        from pipeline.agents.extractor import load_all
+        md = name_textual_citations(md, {f["cite_key"].strip("[]"): next(iter(f.get("authors") or [""]), "") for f in load_all()})
+    tex = md_to_latex(md, author, twocolumn, no_figures, strict, tpl,
                       anonymous, bib_file)
     left = tex.count("\\todo{")
     if left:

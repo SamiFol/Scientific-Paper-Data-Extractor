@@ -1,0 +1,1 @@
+{"name": "X25519", "pk_bytes": 32, "keygen_ms": 0.0202, "derive_ms": 0.0214, "runs_keygen": 47713, "runs_derive": 44007}

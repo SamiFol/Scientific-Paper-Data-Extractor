@@ -69,7 +69,31 @@ Without those lines Claude is only a last-resort fallback after the free models.
 Short IEEE two-column paper (CIIT 2027: up to 6 pages, IEEE template; SACI 2027: check its call for papers PDF for the limit).
 Besides the compact review it contains a decision model computed by `pipeline/decision.py`: a constraint-first selection of
 post-quantum algorithms (security level, byte budget, time budget, optional FIPS requirement) evaluated on a scenario grid
-from the performance table found in the PDFs, with a seeded perturbation of the timings because the hardware is not stated.
+from one main performance table, with a seeded perturbation of the timings.
+The main table is `papers/perf_data/own_liboqs.csv` (your own measurements: one machine, one library, FIPS sizes); the table found in the
+PDFs is then one of the further tables. `--main-table source` goes back to the table in the PDFs, `--main-table FILE.csv` uses another measured table.
 `out/results.json` holds every number of the paper's own; the sections "Decision Model" and "Evaluation" and their tables are
-written by code, not by the model. The figures are the source's reported values: nothing is measured by the authors.
+written by code, not by the model. The writer also gets a block of computed FACTS, and the gate blocks known overclaims (`overclaims` in `pipeline/lint.py`).
+
+Free pipeline first, better model last:
+
+    python main.py --fresh --type decision --pages 6 --anonymous "Topic" "CIIT 2027"     # free models only
+    python main.py --step final --type decision --pages 6 "Topic"                        # optional: MODEL_FINAL edits the finished sections once
+    python main.py --step latex --type decision --pages 6 --anonymous "Topic"            # paper.tex for Overleaf
+
+Write the text in a chat instead (Claude, Grok, Gemini, ChatGPT; no API key needed):
+
+    python main.py --step prepare --type decision --pages 6 "Topic" "CIIT 2027"    # writes out/chat/send_to_chat.md
+    (upload that file to a new chat, save the whole answer as out/chat/answer.md)
+    python main.py --step import --type decision --pages 6 "Topic" "CIIT 2027"     # checks the answer, then puts it into the paper
+    python main.py --step ask --type decision --pages 6 "Topic" "CIIT 2027"        # the same through the API, one request (MODEL_SMART or --model provider:name)
+
+`--improve` adds the present text and asks for a better version; `--full` sends every sheet in full. An answer with a wrong number, an unknown
+citation or a missing section is not used: `out/chat/send_back.md` holds the corrections to paste into the same chat. `prepare` needs the sheets and `out/analysis.json` (steps extract and analyze).
+
+`--fresh` saves the earlier text in `out/backups/`. `--keep introduction,discussion` (or `--keep all`) protects sections you edited yourself.
+`python main.py --step restore --type decision --from 2026-12-23_205212 "Topic"` brings the prose of a backup back and computes the tables again.
+`out/sentence_check.md` lists every sentence with a number or a citation that a second model could not confirm in the sources.
+`--case-study` (or `CASE_STUDY=1` in `.env`) adds a case study with the published QUIC and TCP limits of `papers/limits/` (see its README.txt); it is off by default.
+In an IEEE export a citation that is part of the sentence gets the name of the author: "Song et al. [1] rank ...".
 The IEEE template folder is `templates/ieee` (class IEEEtran; Overleaf has it built in, upload `out/paper.tex` and `out/refs.bib`).

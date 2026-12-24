@@ -72,7 +72,7 @@ def run(strict=False):
         print(f"  sheet saved ({words} words) -> {data['cite_key']}")
 
 
-def load_all():
+def load_all(standards=True):
     """All sheets; duplicate cite keys get a/b/c suffixes in the year (e.g. [Yao et al., 2023b])."""
     fise, used = [], {}
     for p in sorted(config.EXTRACTED_DIR.glob("*.json")):
@@ -84,6 +84,9 @@ def load_all():
             key = key[:-1] + chr(ord("a") + n) + "]"
         f["cite_key"] = key
         fise.append(f)
+    if standards and config.PAPER_TYPE == "decision" and config.CASE_STUDY:          # protocol standards behind papers/limits: written by hand, citable like a sheet
+        from pipeline import limits
+        fise += [s for s in limits.standards(config.PAPERS_DIR) if s["cite_key"] not in used]
     return fise
 
 

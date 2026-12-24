@@ -37,7 +37,7 @@ def test_fips_requirement_changes_the_choice():
     p = {(x["profile"], x["kind"], x["need_fips"]): x for x in r["profiles"]}
     assert p[("High assurance", "SIG", False)]["choice"] == "FALCON-1024"
     assert p[("High assurance", "SIG", True)]["choice"] == "ML-DSA-87"
-    assert p[("Constrained device", "SIG", True)]["choice"] is None
+    assert p[("Small byte budget", "SIG", True)]["choice"] is None
     e = r["fips_effect"]
     assert e["feasible_without_fips"] == e["choice_same"] + e["choice_changed"] + e["became_infeasible"] == 174
     assert (e["choice_same"], e["choice_changed"], e["became_infeasible"]) == (90, 40, 44)
@@ -525,3 +525,134 @@ def test_an_organisation_is_one_author():
 def test_short_names_collapse_only_complete_families():
     every = ["ML-DSA-44", "ML-DSA-65", "HQC-128", "HQC-192"]
     assert decision._short(["ML-DSA-44", "ML-DSA-65", "HQC-128"], every) == "all ML-DSA sets, HQC-128"
+
+
+def _perf_folder(tmp_path, monkeypatch):
+    """A survey page (fixture) and one measured table with other times."""
+    from pipeline import method as m
+    text = FIX.read_text()
+    rows = m.parse_perf_rows(text)
+    monkeypatch.setattr(m, "find_perf_table", lambda f, p: ("[Chhetri et al., 2025]", 15, rows, text))
+    d = tmp_path / "perf_data"
+    d.mkdir()
+    lines = [",".join(decision.CSV_COLS)]
+    for a in decision.algorithms(rows):
+        pk, size = decision.STANDARD_SIZES.get(a["name"], (a["pk_bytes"], a["size_bytes"]))
+        slow = 10 if a["family"] == "FALCON" else 1                     # here FALCON is slower than ML-DSA
+        lines.append(f"own:lib-1,measured,{a['name']},{a['level']},{a['keygen_ms']},{a['op1_ms'] * slow},{a['op2_ms'] * slow},{pk},{size}")
+    (d / "own_liboqs.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    meta = {k: "x" for k in decision.OWN_META}
+    meta.update(version="1", min_seconds=1, min_runs=10, message_bytes=1024, repeat_max_rel_diff_pct=12.5)
+    (d / "own_liboqs.json").write_text(json.dumps(meta), encoding="utf-8")
+    fips = [{"cite_key": f"[NIST, {n}]", "title": f"FIPS {n}", "year": 2024} for n in (203, 204, 205)]
+    return [{"cite_key": "[Chhetri et al., 2025]", "title": "t", "year": 2025}] + fips
+
+
+def test_measured_table_is_the_main_table_and_the_survey_a_further_one(tmp_path, monkeypatch):
+    fise = _perf_folder(tmp_path, monkeypatch)
+    own, _ = decision.from_sources(fise, tmp_path, "own_liboqs.csv")
+    src, _ = decision.from_sources(fise, tmp_path, "source")
+    assert own["source"]["own"] and not src["source"]["own"]
+    assert [c["cite_key"] for c in own["cross_dataset"]] == ["[Chhetri et al., 2025]"]
+    assert not own["standard_size_diffs"] and {d["name"] for d in src["standard_size_diffs"]} == {"ML-DSA-65", "ML-DSA-87"}
+    assert own["strategies"]["differ_from_bytes_first"]["time-first"] > 0 == src["strategies"]["differ_from_bytes_first"]["time-first"]
+    fallback, _ = decision.from_sources(fise, tmp_path, "missing.csv")
+    assert fallback["source"] == src["source"]                          # an unusable name keeps the table of the PDFs
+    for r in (own, src):
+        model, ev = decision.sections(r, "paper", 3)
+        block = decision.measured_tables(r) if r["source"]["own"] else ""
+        md = f"# T\n\n## Abstract\n\nFALCON is smaller and ML-DSA is faster.\n\n## Comparative Analysis\n\n{block}\n{model}\n{ev}\n## References\n\n- x\n"
+        res = {k: v for k, v in r.items() if k != "grid"}
+        assert not lint.blocking(lint.lint(md, fise, "decision", results_text=json.dumps(res)))
+        assert "1,000, 2,000, 3,000" in ev and "own:" not in model + ev + block
+
+
+def test_disagreement_is_reported_per_kind_and_as_one_finding(tmp_path, monkeypatch):
+    fise = _perf_folder(tmp_path, monkeypatch)
+    r, _ = decision.from_sources(fise, tmp_path, "source")
+    d = r["empirical"]["disagreement"]
+    assert sum(k["cells"] for k in d["by_kind"].values()) == r["empirical"]["cells"]
+    assert sum(g["cells"] for g in d["not_unanimous"]) == d["not_unanimous_cells"] == r["empirical"]["cells"] - r["empirical"]["cells_unanimous"] > 0
+    k = r["fips_effect_by_kind"]
+    assert all(k["KEM"][x] + k["SIG"][x] == r["fips_effect"][x] for x in r["fips_effect"]) and k["SIG"]["became_infeasible"] == 44
+
+
+def test_row_references_show_that_a_survey_table_has_several_origins():
+    refs = method.row_refs("ML-KEM-512 [28] L1 0.253 0.070 FALCON-512 [34] L1 8.64 ML-DSA-44 [28] L1 0.253")
+    assert refs == {"[28]": ["ML-KEM-512", "ML-DSA-44"], "[34]": ["FALCON-512"]}
+
+
+def test_overclaims_of_the_first_draft_are_caught_and_the_corrected_sentences_pass():
+    res = {"fips_effect": {"became_infeasible": 44}, "repeat_max_rel_diff_pct_max": 49.9}
+    bad = ["FALCON is selected for signatures unless a FIPS requirement is applied, which shifts the choice to ML-DSA.",
+           "Implementation-specific factors can lead to differences, with two runs on the same virtual machine differing by up to 49.9%.",
+           "The comparison including liboqs and OpenSSL shows that the selection is unanimous in 166 of 174 cells.",
+           "Our measurements differ by up to 33.4% between runs."]
+    good = ["The FIPS requirement moves 40 signature cells to ML-DSA and leaves 44 with no choice.",
+            "Two runs of the same build differ by up to 49.9%, which is run-to-run variation.",
+            "The selection is unanimous in 166 of 174 cells; the OpenSSL table is not part of this count."]
+    assert all(lint.overclaims(s, res) for s in bad) and not any(lint.overclaims(s, res) for s in good)
+
+
+def test_section_rules_and_second_roadmap():
+    t = "The selection holds in 166 cells. Future work should add energy."
+    assert "Future" not in method.section_rules(t, "08_conclusion") and "Future" in method.section_rules(t, "07_discussion")
+    assert "may reflect" in method.section_rules("Disagreements between sources stem from extreme differences in hardware.", "comparative analysis")
+    assert "decision model" not in method.section_rules("Sources differ. The decision model presented here is illustrative.", "04_comparative-analysis")
+    intro = "Problem.\n\nThe Decision Model section defines the rule. The Evaluation section presents the grid. The Conclusion summarizes the points."
+    out = method.add_roadmap(intro, ["Introduction", "Decision Model", "Conclusion"])
+    assert "defines the rule" not in out and out.count("The remainder of this paper") == 1
+
+
+def test_merge_of_several_runs_and_conditions_in_the_text(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("merge_runs", Path(__file__).parent.parent / "tools" / "merge_runs.py")
+    mr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mr)
+    files = []
+    for i, x in enumerate((1.0, 1.1, 1.3), 1):
+        f = tmp_path / f"liboqs_run{i}.csv"
+        f.write_text(",".join(decision.CSV_COLS) + f"\nown:l,measured,ML-KEM-512,1,{x},2.0,3.0,800,768\n", encoding="utf-8")
+        files.append(f)
+    rows, diffs = mr.merge(files)
+    assert rows[0]["keygen_ms"] == "1.1000" and diffs[0] == (30.0, "ML-KEM-512", "keygen_ms") and diffs[1][0] == 0
+    assert mr.used(files) == [(0.0, "ML-KEM-512")]                                  # key generation is not a time the model uses
+    m = {"repeat_max_rel_diff_pct": 30.0}
+    assert "shared virtual machine" in decision._conditions(m) and "Two runs" in decision._conditions(m)             # files from before measure.sh
+    new = decision._conditions({**m, "runs": 5, "virtual_machine": False, "clock_fixed": True})
+    assert "without a virtual machine" in new and "5 runs" in new and "turbo off" in new and "exploratory" not in new
+
+
+def test_run_sensitivity_uses_single_runs_and_ignores_files_of_another_measurement(tmp_path, monkeypatch):
+    fise = _perf_folder(tmp_path, monkeypatch)
+    main = (tmp_path / "perf_data" / "own_liboqs.csv").read_text()
+    runs = tmp_path / "perf_data" / "runs"
+    runs.mkdir()
+    slow = "\n".join([main.splitlines()[0]] + [",".join(c[:5] + [str(float(c[5]) * 3), str(float(c[6]) * 3)] + c[7:]) for c in (l.split(",") for l in main.splitlines()[1:])]) + "\n"
+    for i, text in enumerate((main, main, slow), 1):
+        (runs / f"own_liboqs_run{i}.csv").write_text(text, encoding="utf-8")
+    r = decision.from_sources(fise, tmp_path, "own_liboqs.csv")[0]
+    assert r["run_sensitivity"]["changed_per_run"][:2] == [0, 0] and r["run_sensitivity"]["changed_max"] > 0
+    for i in (1, 2, 3):
+        (runs / f"own_liboqs_run{i}.csv").write_text(slow, encoding="utf-8")
+    assert decision.from_sources(fise, tmp_path, "own_liboqs.csv")[0]["run_sensitivity"] is None
+    t = decision._conditions({"runs": 5, "repeat_max_rel_diff_pct": 125.1, "repeat_op_pct": 17.6, "repeat_keygen_pct": 125.1})
+    assert "at most 17.6 %" in t and "key generation, which the model does not use, differs by up to 125.1 %" in t
+
+
+def test_errors_of_the_second_draft_are_caught():
+    res = {"repeat_max_rel_diff_pct_max": 26.6, "repeat_pct_by_library": {"liboqs": 17.6, "OpenSSL": 26.6},
+           "profiles_broken_by_other_tables": [{"choice": "ML-KEM-512", "ms": 25.76, "max_ms": 5}]}
+    bad = ["Measurements with liboqs 0.17.0, where operation times differ by up to 26.6% across runs.",
+           "ML-KEM-512 requires 35.7 ms in a profile where the budget is 5 ms.",
+           "While existing literature provides high-level guidance or isolated benchmarks [Song et al., 2026], this paper differs."]
+    good = ["The operation times differ by up to 17.6% between our five liboqs runs.", "ML-KEM-512 needs 25.76 ms, above its budget of 5 ms.",
+            "A full ML-KEM-512 key exchange takes 35.7 ms on this device."]
+    assert all(lint.overclaims(s, res) for s in bad) and not any(lint.overclaims(s, res) for s in good)
+    a = method.strip_abstract_citations("Guidance exists [A, 2020; B, 2021]. It fails on the device of [A, 2020].")
+    assert a == "Guidance exists. It fails on that device."
+    assert "sources" in method.section_rules("The sources differ. Our model computes stable selections.", "comparative").lower()
+    assert "Our model" not in method.section_rules("The sources differ. Our model computes stable selections.", "comparative")
+    from pipeline.agents import literature
+    e = literature.sheet_entry({"cite_key": "[S, 2026]", "title": "T", "authors": ["A B"], "year": 2026, "venue": "Not specified in document (likely a conference or journal)"})
+    assert e["venue"] == ""

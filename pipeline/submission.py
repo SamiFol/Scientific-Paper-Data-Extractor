@@ -56,9 +56,9 @@ def check(draft, blockers, warnings, lint_res, tex="", pages=None, limit=None, a
     if paper_type == "empirical":
         add(has_results, "Real results present (out/results.json)")
     if paper_type == "decision":
-        add(True, "Own computed contribution (out/results.json)", "decision model on reported figures; no measurements of the authors")
+        add(True, "Own computed contribution (out/results.json)", "decision model; see source.own in results.json for a main table measured by the authors")
         add(False, "Contribution scope", "a real deployment or a case study on real code would raise significance; the "
-            "evaluation uses one source table and illustrative budgets", soft=True)
+            "evaluation uses illustrative budgets", soft=True)
     if paper_type == "thesis":
         add(False, "Contribution type", "a pure literature review fits survey or SoK tracks only; for a regular research "
             "track add an original, evaluated contribution", soft=True)

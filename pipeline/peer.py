@@ -12,7 +12,7 @@ from pipeline.rules import GLOBAL_RULES
 
 
 KIND = {"decision": "short conference paper: a review of a fixed set of sources plus a decision model with a computed "
-                    "scenario-grid evaluation on figures reported by one source (no measurements of its own)",
+                    "scenario-grid evaluation on performance tables (reported by sources and, if the paper says so, measured by the authors)",
         "thesis": "structured review of a fixed set of sources (no experiments, no new method)",
         "position": "position paper (no results of its own)", "empirical": "empirical paper with real results"}
 HUMAN_ONLY = ("needs_new_source", "needs_new_work")
@@ -42,6 +42,9 @@ def map_issues(issues, files):
             continue
         sec = re.sub(r"^[\d.\s]+", "", str(i.get("section", ""))).strip().lower()
         f = next((f for f, h in heads.items() if sec and (sec == h or sec in h or h in sec)), None)
+        if f is not None and method.is_kept(f):
+            human.append(f"{i.get('section')}: {i.get('problem')} (section kept by --keep: {i.get('instruction')})")
+            continue
         if f is not None and method.is_code_file(f, config.PAPER_TYPE):
             human.append(f"{i.get('section')}: {i.get('problem')} (section written by the code: change pipeline/decision.py or pipeline/method.py)")
             continue
@@ -67,6 +70,8 @@ def revise(path, issues, fise):
     sheets = [f for f in fise if f["cite_key"] in keys]
     prompt = prompts.load("peer_fix", global_rules=GLOBAL_RULES, issues="\n".join(f"- {i}" for i in issues),
                           sheets=json.dumps(sheets, ensure_ascii=False), section=text)
+    from pipeline.agents import writer
+    prompt += "\n\n" + writer.guidance(method.section_title(text))
     new = llm.call(config.MODEL_SMART, prompt, "You revise one section of a scientific paper.", max_tokens=config.MAX_OUT_WRITE)
     if config.PAPER_TYPE != "decision":
         return new
@@ -92,7 +97,7 @@ def run(venue="Target venue", rounds=None, target=None):
     rounds = config.PEER_ROUNDS if rounds is None else rounds
     target = config.PEER_TARGET if target is None else target
     fise, history, human = load_all(), [], []
-    if llm._norm(config.MODEL_PEER) == llm._norm(config.MODEL_SMART):
+    if (llm.effective(config.MODEL_PEER) or llm._norm(config.MODEL_PEER)) == (llm.effective(config.MODEL_SMART) or llm._norm(config.MODEL_SMART)):
         print("[peer] WARNING: the reviewer is the same model as the writer; set MODEL_PEER to another provider for an independent opinion.")
     for n in range(1, rounds + 2):          # rounds = revise cycles; the last pass only re-scores
         draft = _read(config.DRAFT_FILE)

@@ -1,0 +1,26 @@
+{
+ "library": "OpenSSL",
+ "version": "3.5.4",
+ "commit": "release tarball openssl-3.5.4, sha256 967311f84955316969bdb1d8d4b983718ef42338639c621ec4c34fddef355e99",
+ "cpu": "an Intel Core Ultra 7 255U processor (one pinned core, inside a virtual machine or container)",
+ "os": "Ubuntu 26.04 LTS",
+ "compiler": "gcc 15.2.0",
+ "flags": "OpenSSL built static with Configure no-shared -O3, EVP API, benchmark compiled with -O2, context creation inside the timed operation",
+ "date": "2026-12-23",
+ "min_seconds": 1.0,
+ "min_runs": 10,
+ "message_bytes": 1024,
+ "runs": 5,
+ "virtual_machine": true,
+ "clock_fixed": false,
+ "repeat_max_rel_diff_pct": 103.0,
+ "x25519": {
+  "name": "X25519",
+  "pk_bytes": 32,
+  "runs": 5,
+  "keygen_ms": 0.021,
+  "derive_ms": 0.0226
+ },
+ "repeat_op_pct": 26.6,
+ "repeat_keygen_pct": 103.0
+}

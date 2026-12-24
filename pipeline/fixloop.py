@@ -21,16 +21,19 @@ def needle(item):
 
 def locate(issue, files):
     """Return the section file containing the issue text, or None."""
+    issue = issue.split(" -> ")[0]                       # "sentence -> why": only the sentence is in the file
     n = needle(issue)
+    whole = " ".join(CITE_RE.sub(" ", issue).split())
     def plain(f):                                   # lint reads the prose without citations: compare in the same form
         return " ".join(CITE_RE.sub(" ", f.read_text(encoding="utf-8")).split())
-    return next((f for f in files if n and n in plain(f)), None)
+    exact = next((f for f in files if len(whole.split()) >= 5 and (whole in plain(f) or whole.rsplit(" ", 1)[0] in plain(f))), None)      # a full sentence: its first three words may occur elsewhere
+    return exact or next((f for f in files if n and n in plain(f)), None)
 
 
 def collect(review, files):
     """{section_file: [issue, ...]} from lint blockers and unsupported claims."""
     out = {}
-    files = [f for f in files if not method.is_code_file(f, config.PAPER_TYPE)]   # code-written sections are never rewritten
+    files = [f for f in files if not method.is_code_file(f, config.PAPER_TYPE) and not method.is_kept(f)]   # code-written sections are never rewritten
     res = gate.lint.lint(config.DRAFT_FILE.read_text(encoding="utf-8"), load_all(), config.PAPER_TYPE,
                          _read(config.PLAN_FILE), _read(config.RESULTS_FILE), passages=evidence.load(),
                          lookup=evidence.lookup_for(load_all()))
@@ -43,7 +46,7 @@ def collect(review, files):
         if c.get("status") == "unsupported":
             f = locate(str(c.get("claim")), files)
             if f:
-                out.setdefault(f, []).append(f"unsupported claim: {c.get('claim')}")
+                out.setdefault(f, []).append(f"unsupported claim: {c.get('claim')}" + (f" ({c['note']})" if c.get("source") == "sentence check" else ""))
     end = next((f for f in files if "conclusion" in f.name), None)
     for m in gate.split_mismatches((review or {}).get("abstract_conclusion_mismatches", []))[0]:
         if end:
@@ -61,6 +64,7 @@ def rewrite(path, issues, fise):
     sheets = [f for f in fise if f["cite_key"] in keys]
     prompt = prompts.load("fixer_rewrite", issues="\n".join(f"- {i}" for i in issues),
                           sheets=json.dumps(sheets, ensure_ascii=False), section=text)
+    prompt += "\n\n" + writer.guidance(method.section_title(text))
     new = llm.call(config.MODEL_SMART, prompt, prompts.load("fixer", global_rules=GLOBAL_RULES), max_tokens=config.MAX_OUT_WRITE)
     if config.PAPER_TYPE == "decision":
         new = method.clean_model_text(new, path.stem)
@@ -92,7 +96,7 @@ def run(rounds=MAX_ROUNDS):
         if not blockers:
             print(f"[fix] nothing to fix (round {n})")
             return []
-        files = sorted(f for f in config.SECTIONS_DIR.glob("*.md") if not f.name.startswith("00_"))
+        files = sorted(config.SECTIONS_DIR.glob("*.md"))                      # the abstract too: it repeats the overclaims of the sections
         todo = collect(review, files)
         if not todo:
             print("[fix] blockers remain but none maps to a section; fix by hand:")

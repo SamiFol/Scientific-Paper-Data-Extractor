@@ -19,6 +19,10 @@ PROVIDERS = {
     "anthropic":  ("ANTHROPIC_API_KEY", "https://api.anthropic.com/v1/"),   # Claude via the OpenAI-compatible endpoint
 }
 
+CALL_TIMEOUT = int(os.getenv("CALL_TIMEOUT", "300"))     # seconds per request
+ACCOUNT_ERRORS = {401: "the key is wrong or was revoked", 402: "this account has no API access without paying", 403: "the key may not use this model", 404: "this model does not exist (any more)"}
+DEAD = {}           # model -> reason: errors that no retry fixes; such a model is not asked again in this run
+REASONING_ROOM = 32_000        # output tokens for models that think before they answer
 RETRYABLE = (408, 429, 500, 502, 503, 504)
 ROUNDS = 4  # passes over the model list
 MAX_PDF_CHARS = getattr(config, "MAX_PDF_CHARS", 60_000)  # PDF text limit for non-Gemini
@@ -56,16 +60,47 @@ def _key(provider):
     return getattr(config, env, None) or os.getenv(env)
 
 
+def account_reason(code, text):
+    """What a refusal means. OpenRouter answers 404 also when the privacy settings of the account exclude every host of a free model."""
+    if code == 404 and re.search(r"(?i)data policy|guardrail|privacy", text):
+        return "your OpenRouter privacy settings (openrouter.ai/settings/privacy) exclude the hosts of this free model"
+    return ACCOUNT_ERRORS[code] + f" ({' '.join(text.split())[:160]})"
+
+
+def has_key(spec):
+    return bool(_key(_parse(spec)[0]))
+
+
+def effective(spec):
+    """The model that really answers for `spec`: itself when its provider has a key, otherwise the first fallback model with a key."""
+    for m in [spec] + list(config.FALLBACK_MODELS):
+        if has_key(m) and _norm(m) not in DEAD:
+            return _norm(m)
+    return None
+
+
+def report_models():
+    """One line per role, so that a missing key is visible: a model without a key is silently replaced by a fallback."""
+    rows = [("extract", config.MODEL_FAST), ("write", config.MODEL_SMART), ("review", config.MODEL_PEER), ("check", config.MODEL_CHECK)]
+    for role, spec in rows:
+        real = effective(spec)
+        print(f"[models] {role}: {real or 'NO KEY'}" + ("" if real == _norm(spec) else f"   (configured: {_norm(spec)}, which has no key in .env)"))
+    if effective(config.MODEL_SMART) and effective(config.MODEL_SMART) == effective(config.MODEL_PEER):
+        print("[models] WARNING: the same model writes and reviews. A free second key helps (OPENROUTER_API_KEY, see .env.example).")
+
+
 def _client(provider):
     if provider not in _clients:
         if provider == "gemini":
             from google import genai
-            _clients[provider] = genai.Client(api_key=_key(provider))
+            from google.genai import types
+            # without a timeout a lost connection blocks the run for ever; a long PDF needs a few minutes
+            _clients[provider] = genai.Client(api_key=_key(provider), http_options=types.HttpOptions(timeout=CALL_TIMEOUT * 1000))
         else:
             from openai import OpenAI
             # max_retries=0: we retry ourselves
             _clients[provider] = OpenAI(api_key=_key(provider), base_url=PROVIDERS[provider][1],
-                                        max_retries=0, timeout=180)
+                                        max_retries=0, timeout=CALL_TIMEOUT)
     return _clients[provider]
 
 
@@ -115,6 +150,8 @@ def _out_cap(provider, max_tokens):
     """Non-Gemini providers have lower output caps; clamp to MAX_OUT_OTHER."""
     if max_tokens is None or provider == "gemini":
         return max_tokens
+    if provider == "openrouter":          # many of its models think first, and the thinking counts against the same limit
+        return max(max_tokens, REASONING_ROOM)
     return min(max_tokens, getattr(config, "MAX_OUT_OTHER", 12000))
 
 
@@ -141,6 +178,8 @@ def _call_openai(provider, model, contents, system, json_out, max_tokens, temper
     if cap:
         # Cerebras uses max_completion_tokens; the others take max_tokens
         kwargs["max_completion_tokens" if provider == "cerebras" else "max_tokens"] = cap
+    if provider == "openrouter":
+        kwargs["extra_body"] = {"reasoning": {"effort": "low"}}      # without it a long prompt can end in thinking only and an empty answer
     r = _client(provider).chat.completions.create(
         model=model,
         messages=[{"role": "system", "content": sys_msg},
@@ -148,6 +187,12 @@ def _call_openai(provider, model, contents, system, json_out, max_tokens, temper
         temperature=temperature,
         **kwargs,
     )
+    if not r.choices:
+        print(f"  [{provider}:{model}] no answer: {str(getattr(r, 'error', ''))[:150]}")
+        return None
+    if not r.choices[0].message.content:
+        why = r.choices[0].finish_reason
+        print(f"  [{provider}:{model}] finish_reason={why}" + (": the output limit was used up before the answer (thinking)" if why == "length" else ""))
     return r.choices[0].message.content
 
 
@@ -171,10 +216,11 @@ def is_network_error(e):
     return isinstance(e, (ConnectionError, TimeoutError)) or any(c.__name__ in NETWORK_NAMES for c in type(e).__mro__)
 
 
-def call(model, contents, system, json_out=False, max_tokens=None, temperature=0.3):
+def call(model, contents, system, json_out=False, max_tokens=None, temperature=0.3, only=False):
+    """only=True: no fallback to another model (the final step must not be done silently by a free model)."""
     # model list without duplicates (compare canonical provider:model)
     models, seen = [], set()
-    for m in [model] + list(config.FALLBACK_MODELS):
+    for m in [model] + ([] if only else list(config.FALLBACK_MODELS)):
         k = _norm(m)
         if k not in seen:
             seen.add(k)
@@ -183,6 +229,10 @@ def call(model, contents, system, json_out=False, max_tokens=None, temperature=0
     if not models:
         raise RuntimeError("No API key set for any model in config.")
 
+    alive = [m for m in models if m not in DEAD]
+    if not alive:
+        raise RuntimeError("No usable model: " + "; ".join(f"{m}: {DEAD[m]}" for m in models))
+    models = alive
     errors = _api_errors()
     dead = set()  # models with config errors (400/401/403/404/413): do not retry
 
@@ -207,6 +257,11 @@ def call(model, contents, system, json_out=False, max_tokens=None, temperature=0
             except errors as e:
                 code = _status(e)  # None = network error -> retry
                 print(f"  [{m}] API error {code}")
+                if code in ACCOUNT_ERRORS:
+                    DEAD[m] = account_reason(code, str(e))
+                    print(f"  {m} is not used any more in this run: {DEAD[m]}. Change MODEL_* or the key in .env.")
+                    dead.add(m)
+                    continue
                 if code is not None and code not in RETRYABLE:
                     print(f"  {m} excluded: {str(e)[:150]}")
                     dead.add(m)

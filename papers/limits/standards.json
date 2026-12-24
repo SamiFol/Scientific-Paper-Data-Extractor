@@ -1,0 +1,9 @@
+[
+ {"cite_key": "[Iyengar & Thomson, 2021]", "kind": "standard", "title": "QUIC: A UDP-Based Multiplexed and Secure Transport", "authors": ["Jana Iyengar", "Martin Thomson"], "year": 2021,
+  "venue": "RFC 9000, Internet Engineering Task Force", "url": "https://www.rfc-editor.org/rfc/rfc9000",
+  "key_claims": [{"claim": "Before the address of the client is validated, a server must not send more than three times (3) as many bytes as it received from that client.", "where": "Section 8.1"},
+                 {"claim": "A client pads UDP datagrams that carry Initial packets to a payload of at least 1200 bytes, so one datagram allows 3600 bytes and two allow 7200 bytes.", "where": "Sections 8.1 and 14.1"}]},
+ {"cite_key": "[Chu et al., 2013]", "kind": "standard", "title": "Increasing TCP's Initial Window", "authors": ["Jerry Chu", "Nandita Dukkipati", "Yuchung Cheng", "Matt Mathis"], "year": 2013,
+  "venue": "RFC 6928, Internet Engineering Task Force", "url": "https://www.rfc-editor.org/rfc/rfc6928",
+  "key_claims": [{"claim": "The upper bound of the initial window is min(10*MSS, max(2*MSS, 14600)) bytes; with a segment size of 1460 bytes this is 14600 bytes.", "where": "Section 2"}]}
+]

@@ -1,0 +1,4 @@
+name,short,bytes,cite_key,rule
+"QUIC, one client datagram",QUIC-1,3600,"[Iyengar & Thomson, 2021]",3 x 1200: before the client address is validated the server may send at most three times the bytes it received and a client pads its Initial datagrams to at least 1200 bytes
+"QUIC, two client datagrams",QUIC-2,7200,"[Iyengar & Thomson, 2021]",3 x 2 x 1200: the same rule when the first flight of the client fills two datagrams
+"TCP, initial window",TCP,14600,"[Chu et al., 2013]",10 segments of 1460 bytes: upper bound of the initial congestion window
